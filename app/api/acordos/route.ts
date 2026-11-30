@@ -269,6 +269,7 @@ export async function PATCH(request: Request) {
           valor_total: total,
           valor_entrada: entrada,
           quantidade_parcelas: parcelasPagas.length + parcelas.length,
+          situacao: saldoEmAberto <= 0.009 ? "concluido" : "ativo",
           observacoes,
         };
         if (!entradaProtegida) {
