@@ -487,7 +487,7 @@ export async function POST(request: NextRequest) {
         const validadeExame = body.exame_medico_validade
           ? String(body.exame_medico_validade).slice(0, 10)
           : null;
-        if (validadeExame && !/^\\d{4}-\\d{2}-\\d{2}$/.test(validadeExame)) {
+        if (validadeExame && !/^\d{4}-\d{2}-\d{2}$/.test(validadeExame)) {
           throw new Error("Data de validade do exame médico inválida.");
         }
         if (titularCriado?.id) {
