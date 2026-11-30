@@ -108,11 +108,14 @@ async function autenticar(request: NextRequest) {
   return { db, user };
 }
 
-async function proximoCodigo(db: AdminDb) {
-  // A sequência no PostgreSQL reserva números atomicamente e evita códigos
-  // repetidos mesmo quando duas temporadas são criadas ao mesmo tempo.
-  const { data, error } = await db.rpc("proximo_codigo_temporada");
-  if (error) throw new Error(`Não foi possível gerar um código exclusivo para a temporada: ${error.message}`);
+async function atribuirCodigoTemporada(db: AdminDb, temporadaId: string, dataPagamento: string) {
+  // A função SQL incrementa o contador e grava a matrícula na mesma transação.
+  // Se qualquer atualização falhar, o contador também sofre rollback.
+  const { data, error } = await db.rpc("atribuir_codigo_temporada", {
+    p_temporada_id: temporadaId,
+    p_data_pagamento: dataPagamento,
+  });
+  if (error) throw new Error(`Não foi possível gerar a matrícula da temporada: ${error.message}`);
   if (typeof data !== "string" || !/^TE\d{4,}A$/i.test(data)) {
     throw new Error("O banco retornou um código de temporada inválido.");
   }
@@ -560,24 +563,12 @@ export async function POST(request: NextRequest) {
         const primeiraConfirmada = confirmadas[0] || null;
         let codigoGerado: string | null = null;
         if (primeiraConfirmada) {
-          const codigo = await proximoCodigo(auth.db);
+          const codigo = await atribuirCodigoTemporada(
+            auth.db,
+            String(temporada.id),
+            String(primeiraConfirmada.data_pagamento)
+          );
           codigoGerado = codigo;
-          const { error: atualiza } = await auth.db
-            .from("temporadas")
-            .update({
-              codigo,
-              matricula: codigo,
-              situacao: "ativa",
-              data_pagamento: primeiraConfirmada.data_pagamento,
-            })
-            .eq("id", temporada.id);
-          if (atualiza) throw atualiza;
-
-          await auth.db
-            .from("temporadas_participantes")
-            .update({ matricula: codigo })
-            .eq("temporada_id", temporada.id)
-            .eq("papel", "titular");
           for (const parcelaConfirmada of confirmadas) {
             await registrarAvisoPagamentoTemporada(auth.db, {
               ...temporada,
@@ -757,21 +748,7 @@ export async function POST(request: NextRequest) {
         .single();
 
       if (temporada && !temporada.codigo && situacao === "pago") {
-        const codigo = await proximoCodigo(auth.db);
-        await auth.db
-          .from("temporadas")
-          .update({
-            codigo,
-            matricula: codigo,
-            situacao: "ativa",
-            data_pagamento: dataPagamento,
-          })
-          .eq("id", temporadaId);
-
-        await garantirTitularParticipante(auth.db, {
-          ...temporada,
-          matricula: codigo,
-        });
+        await atribuirCodigoTemporada(auth.db, temporadaId, dataPagamento);
       } else if (temporada && situacao === "pago" && temporada.situacao === "pendente") {
         await auth.db
           .from("temporadas")
