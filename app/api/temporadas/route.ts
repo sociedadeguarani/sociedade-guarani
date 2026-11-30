@@ -450,7 +450,9 @@ export async function POST(request: NextRequest) {
         return jsonError(`A soma das parcelas (${somaParcelas.toFixed(2)}) não confere com o total (${valorTotal.toFixed(2)}).`);
       }
 
-      const codigo = await proximoCodigo(auth.db);
+      // O código só é reservado depois que os pagamentos e demais registros
+      // foram criados com sucesso. Temporadas sem pagamento confirmado não
+      // recebem matrícula e não devem consumir números da sequência.
       const formas = [...new Set(parcelas.map((p) => String(p.forma_pagamento || "").trim()).filter(Boolean))];
 
       const { data: temporada, error: erroTemporada } = await auth.db
@@ -557,6 +559,7 @@ export async function POST(request: NextRequest) {
 
         const primeiraConfirmada = confirmadas[0] || null;
         if (primeiraConfirmada) {
+          const codigo = await proximoCodigo(auth.db);
           const { error: atualiza } = await auth.db
             .from("temporadas")
             .update({
