@@ -291,11 +291,11 @@ export async function PATCH(request: Request) {
         return NextResponse.json({ ok: true, message: "Acordo atualizado. Entradas e parcelas já recebidas foram preservadas; somente o saldo em aberto foi ajustado." });
       } catch (e) {
         if (novasParcelasIds.length) await db.from("acordos_mensalidades_parcelas").delete().in("id", novasParcelasIds);
-        if (novoMovimentoEntradaId) await db.from("movimentacoes_financeiras").delete().eq("id", novoMovimentoEntradaId);
         await db.from("acordos_mensalidades").update({
           valor_total: acordoEditar.valor_total,
           valor_entrada: acordoEditar.valor_entrada,
           quantidade_parcelas: acordoEditar.quantidade_parcelas,
+          situacao: acordoEditar.situacao,
           observacoes: acordoEditar.observacoes,
           entrada_recebida: acordoEditar.entrada_recebida,
           data_entrada: acordoEditar.data_entrada,
@@ -303,6 +303,7 @@ export async function PATCH(request: Request) {
           conta_entrada_id: acordoEditar.conta_entrada_id,
           movimentacao_entrada_id: acordoEditar.movimentacao_entrada_id,
         }).eq("id", acordoId);
+        if (novoMovimentoEntradaId) await db.from("movimentacoes_financeiras").delete().eq("id", novoMovimentoEntradaId);
         throw e;
       }
     }
