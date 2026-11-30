@@ -113,7 +113,7 @@ async function proximoCodigo(db: AdminDb) {
   // repetidos mesmo quando duas temporadas são criadas ao mesmo tempo.
   const { data, error } = await db.rpc("proximo_codigo_temporada");
   if (error) throw new Error(`Não foi possível gerar um código exclusivo para a temporada: ${error.message}`);
-  if (typeof data !== "string" || !/^TE\\d{4,}A$/i.test(data)) {
+  if (typeof data !== "string" || !/^TE\d{4,}A$/i.test(data)) {
     throw new Error("O banco retornou um código de temporada inválido.");
   }
   return data;
