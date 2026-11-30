@@ -11,7 +11,7 @@ type Mensalidade = { id: string; socio_id: string; competencia: string; valor: n
 type Conta = { id: string; nome: string; banco: string | null };
 type ParcelaInput = { valor: string; data_vencimento: string };
 type OutraDividaInput = { descricao: string; valor: string };
-type Acordo = { id: string; numero: number | null; socio_id: string; situacao: string; valor_total: number; valor_entrada: number; quantidade_parcelas: number; data_acordo: string; parcelas: Array<{ id: string; numero: number; valor: number; data_vencimento: string; situacao: string; data_pagamento: string | null }>; mensalidades: Array<{ mensalidade_id: string }>; competencias_futuras: Array<{ competencia: string; valor_original: number; data_vencimento: string }>; outras_dividas: Array<{ descricao: string; valor: number }> };
+type Acordo = { id: string; numero: number | null; socio_id: string; situacao: string; valor_total: number; valor_entrada: number; quantidade_parcelas: number; data_acordo: string; entrada_recebida?: boolean; data_entrada?: string | null; forma_entrada?: string | null; conta_entrada_id?: string | null; movimentacao_entrada_id?: string | null; observacoes?: string | null; parcelas: Array<{ id: string; numero: number; valor: number; data_vencimento: string; situacao: string; data_pagamento: string | null; forma_pagamento?: string | null; conta_bancaria_id?: string | null; movimentacao_id?: string | null }>; mensalidades: Array<{ mensalidade_id: string }>; competencias_futuras: Array<{ competencia: string; valor_original: number; data_vencimento: string }>; outras_dividas: Array<{ descricao: string; valor: number }> };
 
 const hoje = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
 const moeda = (v: number) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -42,6 +42,9 @@ export default function AcordosPage() {
   const [carregando, setCarregando] = useState(true);
   const [salvando, setSalvando] = useState(false);
   const [editandoAcordoId, setEditandoAcordoId] = useState("");
+  const [valorParcelasPagas, setValorParcelasPagas] = useState(0);
+  const [quantidadeParcelasPagas, setQuantidadeParcelasPagas] = useState(0);
+  const [entradaProtegida, setEntradaProtegida] = useState(false);
   const [mensagem, setMensagem] = useState("");
   const [erro, setErro] = useState("");
 
@@ -133,7 +136,7 @@ export default function AcordosPage() {
   function atualizarQuantidade(valor: string) {
     const n = Math.min(24, Math.max(1, Number(valor) || 1));
     setQuantidade(String(n));
-    const saldo = Math.max(0, Number(valorTotal || totalComDezembro) - Number(entrada || 0));
+    const saldo = Math.max(0, Number(valorTotal || totalComDezembro) - Number(entrada || 0) - valorParcelasPagas);
     const base = Math.floor((saldo / n) * 100) / 100;
     setParcelas(Array.from({ length: n }, (_, i) => ({
       valor: (i === n - 1 ? saldo - base * (n - 1) : base).toFixed(2),
@@ -142,17 +145,20 @@ export default function AcordosPage() {
   }
   function atualizarEntrada(valor: string) {
     setEntrada(valor);
-    const saldo = Math.max(0, Number(valorTotal || totalComDezembro) - Number(valor || 0));
+    const saldo = Math.max(0, Number(valorTotal || totalComDezembro) - Number(valor || 0) - valorParcelasPagas);
     const n = parcelas.length || 1;
     const base = Math.floor((saldo / n) * 100) / 100;
     setParcelas(atual => atual.map((p, i) => ({ ...p, valor: (i === n - 1 ? saldo - base * (n - 1) : base).toFixed(2) })));
   }
 
   function iniciarEdicao(a: Acordo) {
-    if (a.situacao !== "ativo" || Number(a.valor_entrada || 0) > 0 || a.parcelas.some(p => p.situacao === "pago")) {
-      setErro("Este acordo possui recebimentos ou não está ativo. A edição fica bloqueada para proteger o financeiro.");
+    if (a.situacao !== "ativo") {
+      setErro("Somente acordos ativos podem ser editados.");
       return;
     }
+    const parcelasPagas = a.parcelas.filter(p => p.situacao === "pago");
+    const parcelasAbertas = a.parcelas.filter(p => p.situacao === "em_aberto");
+    const entradaJaRecebida = Boolean(a.entrada_recebida || a.movimentacao_entrada_id);
     setEditandoAcordoId(a.id);
     setSocioManualId(a.socio_id);
     const socio = socios.find(s => s.id === a.socio_id);
@@ -166,7 +172,16 @@ export default function AcordosPage() {
     setValorTotal(String(a.valor_total));
     setEntrada(String(a.valor_entrada || 0));
     setQuantidade(String(a.parcelas.length || 1));
-    setParcelas(a.parcelas.map(p => ({ valor: String(p.valor), data_vencimento: p.data_vencimento })));
+    setParcelas(parcelasAbertas.map(p => ({ valor: String(p.valor), data_vencimento: p.data_vencimento })));
+    setValorParcelasPagas(parcelasPagas.reduce((s, p) => s + Number(p.valor || 0), 0));
+    setQuantidadeParcelasPagas(parcelasPagas.length);
+    setEntradaProtegida(entradaJaRecebida);
+    setFormaEntrada(a.forma_entrada || "pix");
+    setContaEntrada(a.conta_entrada_id || "");
+    setDataEntrada(a.data_entrada || hoje());
+    setFormaParcelas(parcelasAbertas[0]?.forma_pagamento || "boleto");
+    setContaParcelas(parcelasAbertas[0]?.conta_bancaria_id || "");
+    setObservacoes(a.observacoes || "");
     setOutrasDividas(a.outras_dividas.map(d => ({ descricao: d.descricao, valor: String(d.valor) })));
     setMensagem("Editando condições do acordo. As mensalidades e outras dívidas vinculadas serão preservadas.");
     window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
@@ -179,6 +194,7 @@ export default function AcordosPage() {
     setValorTotal(""); setEntrada("0"); setQuantidade("1");
     setParcelas([{ valor: "0", data_vencimento: hoje() }]);
     setOutrasDividas([]); setFormaParcelas("boleto"); setObservacoes("");
+    setValorParcelasPagas(0); setQuantidadeParcelasPagas(0); setEntradaProtegida(false);
   }
 
   async function salvar() {
@@ -186,7 +202,8 @@ export default function AcordosPage() {
     const total = Number(valorTotal || totalComDezembro);
     if (!socioSelecionadoId) { setErro("Selecione o sócio do acordo."); return; }
     if (!selecionadas.length && !dezembroSelecionado && !outrasDividas.some(d => d.descricao.trim() && Number(d.valor) > 0)) { setErro("Selecione mensalidades, dezembro/2026 ou informe ao menos outra dívida."); return; }
-    if (!Number.isInteger(Number(entrada)) || total <= 0 || Number(entrada) > total) { setErro("Confira o valor total e a entrada."); return; }
+    if (!Number.isInteger(Number(entrada)) || total <= 0 || Number(entrada) + valorParcelasPagas > total) { setErro("Confira o valor total, a entrada e os recebimentos já realizados."); return; }
+    if (Math.abs(parcelas.reduce((s, p) => s + Number(p.valor || 0), 0) - (total - Number(entrada || 0) - valorParcelasPagas)) > 0.01) { setErro("As parcelas em aberto devem corresponder ao saldo restante do acordo."); return; }
     if (Number(entrada) > 0 && (!contaEntrada || !["pix","cheque","debito_em_conta","dinheiro"].includes(formaEntrada))) { setErro("Selecione a conta que receberá a entrada."); return; }
     if (parcelas.some(p => Number(p.valor) > 0) && !contaParcelas) { setErro("Selecione a conta que receberá as parcelas."); return; }
     setSalvando(true);
@@ -214,6 +231,7 @@ export default function AcordosPage() {
       setEditandoAcordoId("");
       setSelecionadas([]); setSocioManualId(""); setBusca(""); setDezembroSelecionado(false); setDezembro2026(null); setValorTotal(""); setEntrada("0"); setQuantidade("1");
       setParcelas([{ valor: "0", data_vencimento: hoje() }]); setOutrasDividas([]); setFormaParcelas("boleto"); setObservacoes("");
+      setValorParcelasPagas(0); setQuantidadeParcelasPagas(0); setEntradaProtegida(false);
       await carregar();
     } catch (e) { setErro(e instanceof Error ? e.message : "Não foi possível salvar o acordo."); }
     finally { setSalvando(false); }
@@ -237,7 +255,7 @@ export default function AcordosPage() {
               </div>
               {a.parcelas?.length > 0 && <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{a.parcelas.map(p => <div key={p.id} className="rounded bg-slate-50 p-2 text-xs"><div className="flex justify-between gap-2"><b>Parcela {p.numero}</b><b>{moeda(Number(p.valor))}</b></div><div className="mt-1 text-slate-500">Vencimento: {dataBr(p.data_vencimento)} • {p.situacao === "pago" ? `Pago em ${dataBr(p.data_pagamento || "")}` : p.situacao === "cancelado" ? "Cancelada" : "Em aberto"}</div></div>)}</div>}
               {a.situacao === "ativo" && <div className="mt-3 flex flex-wrap justify-end gap-2">
-                {Number(a.valor_entrada || 0) === 0 && !a.parcelas.some(p => p.situacao === "pago") && <button type="button" onClick={() => iniciarEdicao(a)} className="rounded-lg border border-emerald-200 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-50">Editar acordo</button>}
+                <button type="button" onClick={() => iniciarEdicao(a)} className="rounded-lg border border-emerald-200 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-50">Editar acordo</button>
                 <button type="button" onClick={async () => { if (!window.confirm("Deseja desfazer este acordo? Só será possível se não houver recebimentos.")) return; try { const r = await api("PATCH", { acao: "cancelar", acordo_id: a.id }); setMensagem(r.message || "Acordo desfeito."); await carregar(); } catch (e) { setErro(e instanceof Error ? e.message : "Não foi possível desfazer o acordo."); } }} className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50">Desfazer acordo</button></div>}
             </article>)}
           </div>}
@@ -260,18 +278,18 @@ export default function AcordosPage() {
         </section>
         <section className="rounded-xl border bg-white p-4 shadow-sm">
           <h2 className="mb-4 font-bold text-slate-800">{editandoAcordoId ? "Editar condições do acordo" : "2. Condições do acordo"}</h2>
-          {editandoAcordoId && <p className="mb-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">Modo de edição: os vínculos das mensalidades e outras dívidas serão mantidos. A edição é permitida somente antes de qualquer recebimento.</p>}
+          {editandoAcordoId && <p className="mb-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">Modo de edição: mensalidades e dívidas vinculadas serão preservadas. {quantidadeParcelasPagas > 0 ? `${quantidadeParcelasPagas} parcela(s) já recebida(s), total de ${moeda(valorParcelasPagas)}, permanecerão intactas. ` : ""}{entradaProtegida ? "A entrada já recebida também ficará protegida; ajuste apenas o saldo ainda em aberto." : "A entrada ainda não foi recebida e poderá ser ajustada."}</p>}
           <div className="grid gap-4 md:grid-cols-3">
             <label className="text-sm font-medium">Valor negociado total<input type="number" min="0.01" step="0.01" value={valorTotal || (totalComDezembro ? totalComDezembro.toFixed(2) : "")} onChange={e=>setValorTotal(e.target.value)} className="mt-1 w-full rounded-lg border p-2"/></label>
-            <label className="text-sm font-medium">Entrada<input type="number" min="0" step="1" value={entrada} onChange={e=>atualizarEntrada(String(Math.max(0, Math.trunc(Number(e.target.value || 0)))))} inputMode="numeric" className="mt-1 w-full rounded-lg border p-2"/></label>
-            <label className="text-sm font-medium">Quantidade de parcelas<input type="number" min="1" max="24" value={quantidade} onChange={e=>atualizarQuantidade(e.target.value)} className="mt-1 w-full rounded-lg border p-2"/></label>
+            <label className="text-sm font-medium">Entrada<input type="number" min="0" step="1" value={entrada} disabled={entradaProtegida} onChange={e=>atualizarEntrada(String(Math.max(0, Math.trunc(Number(e.target.value || 0)))))} inputMode="numeric" className="mt-1 w-full rounded-lg border p-2 disabled:bg-slate-100"/></label>
+            <label className="text-sm font-medium">{quantidadeParcelasPagas > 0 ? "Parcelas em aberto" : "Quantidade de parcelas"}<input type="number" min="1" max="24" value={quantidade} onChange={e=>atualizarQuantidade(e.target.value)} className="mt-1 w-full rounded-lg border p-2"/></label>
           </div>
           <div className="mt-4 rounded-lg border border-dashed p-3"><div className="mb-2 flex items-center justify-between"><h3 className="text-sm font-bold">Outras dívidas (além das mensalidades)</h3><button type="button" onClick={()=>setOutrasDividas(a=>[...a,{descricao:"",valor:""}])} className="rounded border px-3 py-1 text-xs font-semibold">+ Adicionar dívida</button></div>{outrasDividas.length===0?<p className="text-xs text-slate-500">Nenhuma outra dívida adicionada.</p>:outrasDividas.map((d,i)=><div key={i} className="mb-2 grid gap-2 md:grid-cols-[1fr_180px_auto]"><input value={d.descricao} onChange={e=>setOutrasDividas(a=>a.map((x,j)=>j===i?{...x,descricao:e.target.value}:x))} placeholder="Descrição da dívida" className="rounded border p-2 text-sm"/><input type="number" min="0.01" step="0.01" value={d.valor} onChange={e=>setOutrasDividas(a=>a.map((x,j)=>j===i?{...x,valor:e.target.value}:x))} placeholder="Valor (R$)" className="rounded border p-2 text-sm"/><button type="button" onClick={()=>setOutrasDividas(a=>a.filter((_,j)=>j!==i))} className="rounded border px-3 text-sm text-red-600">Remover</button></div>)}</div><div className="mt-4 space-y-2">{parcelas.map((p,i)=><div key={i} className="grid items-end gap-3 rounded-lg bg-slate-50 p-3 md:grid-cols-3"><div className="text-sm font-semibold">Parcela {i+1}</div><label className="text-xs font-semibold text-slate-600">Valor<input type="number" min="0.01" step="0.01" value={p.valor} onChange={e=>setParcelas(a=>a.map((x,j)=>j===i?{...x,valor:e.target.value}:x))} className="mt-1 w-full rounded border bg-white p-2 text-sm"/></label><label className="text-xs font-semibold text-slate-600">Vencimento<input type="date" value={p.data_vencimento} onChange={e=>setParcelas(a=>a.map((x,j)=>j===i?{...x,data_vencimento:e.target.value}:x))} className="mt-1 w-full rounded border bg-white p-2 text-sm"/></label></div>)}</div>
-          <div className="mt-3 text-right text-sm text-slate-600">Saldo parcelado: <b>{moeda(parcelas.reduce((s,p)=>s+Number(p.valor||0),0))}</b></div>
+          <div className="mt-3 text-right text-sm text-slate-600">{quantidadeParcelasPagas > 0 ? <>Parcelas já recebidas: <b>{moeda(valorParcelasPagas)}</b> • </> : null}Saldo parcelado: <b>{moeda(parcelas.reduce((s,p)=>s+Number(p.valor||0),0))}</b></div>
           <div className="mt-4 grid gap-3 rounded-lg border border-slate-200 p-3 md:grid-cols-2"><label className="text-xs font-semibold">Forma de pagamento das parcelas<select value={formaParcelas} onChange={e=>setFormaParcelas(e.target.value)} className="mt-1 w-full rounded border bg-white p-2 text-sm">{[["boleto","Boleto"],["pix","PIX"],["dinheiro","Dinheiro"],["cheque","Cheque"],["debito_em_conta","Débito em conta"],["cartao","Cartão"],["transferencia","Transferência"],["outro","Outro"]].map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label><label className="text-xs font-semibold">Conta de destino das parcelas<select value={contaParcelas} onChange={e=>setContaParcelas(e.target.value)} className="mt-1 w-full rounded border bg-white p-2 text-sm"><option value="">Selecione a conta</option>{contas.map(c=><option key={c.id} value={c.id}>{c.nome}{c.banco?` — ${c.banco}`:""}</option>)}</select></label></div>
           <div className="mt-5 rounded-lg border p-3">
             {Number(entrada) > 0 && <p className="text-sm font-semibold text-emerald-700">Entrada recebida à vista</p>}
-            {Number(entrada) > 0 && <label className="mt-3 block max-w-xs text-xs font-semibold">Data do recebimento<input type="date" value={dataEntrada} onChange={e=>setDataEntrada(e.target.value)} className="mt-1 w-full rounded border p-2 text-sm"/></label>}{Number(entrada) > 0 && <div className="mt-3 grid gap-3 md:grid-cols-2"><label className="text-xs font-semibold">Conta de recebimento<select value={contaEntrada} onChange={e=>setContaEntrada(e.target.value)} className="mt-1 w-full rounded border p-2 text-sm"><option value="">Selecione</option>{contas.map(c=><option key={c.id} value={c.id}>{c.nome}{c.banco? ` — ${c.banco}`:""}</option>)}</select></label><label className="text-xs font-semibold">Forma de pagamento<select value={formaEntrada} onChange={e=>setFormaEntrada(e.target.value)} className="mt-1 w-full rounded border p-2 text-sm">{[["pix","PIX"],["cheque","Cheque"],["debito_em_conta","Débito"],["dinheiro","Dinheiro"]].map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label></div>}
+            {Number(entrada) > 0 && <label className="mt-3 block max-w-xs text-xs font-semibold">Data do recebimento<input type="date" value={dataEntrada} disabled={entradaProtegida} onChange={e=>setDataEntrada(e.target.value)} className="mt-1 w-full rounded border p-2 text-sm disabled:bg-slate-100"/></label>}{Number(entrada) > 0 && <div className="mt-3 grid gap-3 md:grid-cols-2"><label className="text-xs font-semibold">Conta de recebimento<select value={contaEntrada} disabled={entradaProtegida} onChange={e=>setContaEntrada(e.target.value)} className="mt-1 w-full rounded border p-2 text-sm disabled:bg-slate-100"><option value="">Selecione</option>{contas.map(c=><option key={c.id} value={c.id}>{c.nome}{c.banco? ` — ${c.banco}`:""}</option>)}</select></label><label className="text-xs font-semibold">Forma de pagamento<select value={formaEntrada} disabled={entradaProtegida} onChange={e=>setFormaEntrada(e.target.value)} className="mt-1 w-full rounded border p-2 text-sm disabled:bg-slate-100">{[["pix","PIX"],["cheque","Cheque"],["debito_em_conta","Débito"],["dinheiro","Dinheiro"]].map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label></div>}
           </div>
           <label className="mt-4 block text-sm font-medium">Observações<textarea value={observacoes} onChange={e=>setObservacoes(e.target.value)} rows={2} className="mt-1 w-full rounded-lg border p-2"/></label>
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3">{editandoAcordoId && <button type="button" onClick={cancelarEdicao} className="rounded-lg border px-4 py-2 text-sm font-semibold">Cancelar edição</button>}<div className="text-sm text-slate-600">Valor total: <b>{moeda(Number(valorTotal || totalComDezembro))}</b> • Entrada: <b>{moeda(Number(entrada || 0))}</b></div><button disabled={salvando || carregando || !socioSelecionadoId || (!selecionadas.length && !dezembroSelecionado && !outrasDividas.some(d=>d.descricao.trim() && Number(d.valor)>0))} onClick={()=>void salvar()} className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50"><Save className="h-4 w-4"/>{salvando?"Salvando...":editandoAcordoId?"Salvar alterações":"Cadastrar acordo"}</button></div>
