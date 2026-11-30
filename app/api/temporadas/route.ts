@@ -558,8 +558,10 @@ export async function POST(request: NextRequest) {
         }
 
         const primeiraConfirmada = confirmadas[0] || null;
+        let codigoGerado: string | null = null;
         if (primeiraConfirmada) {
           const codigo = await proximoCodigo(auth.db);
+          codigoGerado = codigo;
           const { error: atualiza } = await auth.db
             .from("temporadas")
             .update({
@@ -586,7 +588,7 @@ export async function POST(request: NextRequest) {
         } else {
           const { error: atualiza } = await auth.db
             .from("temporadas")
-            .update({ codigo, matricula: null, situacao: "pendente" })
+            .update({ codigo: null, matricula: null, situacao: "pendente" })
             .eq("id", temporada.id);
           if (atualiza) throw atualiza;
         }
@@ -594,7 +596,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({
           ok: true,
           temporada_id: temporada.id,
-          codigo: primeiraConfirmada ? codigo : null,
+          codigo: codigoGerado,
           message: confirmadas.length
             ? `${confirmadas.length} pagamento(s) confirmado(s) e lançado(s) no Financeiro.`
             : "Temporada criada. A matrícula TE será gerada na confirmação do pagamento.",
