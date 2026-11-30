@@ -21,7 +21,7 @@ export async function GET(request: Request) {
       db.from("socios").select("id,nome,matricula,cpf,ativo,possui_mensalidade,valor_mensalidade").eq("ativo", true).order("nome"),
       db.from("mensalidades").select("id,socio_id,dependente_id,competencia,valor,total_cobrado,data_vencimento,situacao").in("situacao", ["em_aberto", "em_atraso"]).order("data_vencimento"),
       db.from("contas_bancarias").select("id,nome,banco,ativo").eq("ativo", true).order("nome"),
-      db.from("acordos_mensalidades").select("id,socio_id,situacao,valor_total,valor_entrada,quantidade_parcelas,data_acordo").in("situacao", ["ativo", "concluido", "cancelado"]).order("created_at", { ascending: false }),
+      db.from("acordos_mensalidades").select("id,socio_id,situacao,valor_total,valor_entrada,quantidade_parcelas,data_acordo,entrada_recebida,data_entrada,forma_entrada,conta_entrada_id,movimentacao_entrada_id,observacoes").in("situacao", ["ativo", "concluido", "cancelado"]).order("created_at", { ascending: false }),
     ]);
     const falha = socios.error || mensalidades.error || contas.error || acordos.error;
     if (falha) throw falha;
@@ -190,42 +190,120 @@ export async function PATCH(request: Request) {
     if (body.acao === "editar") {
       const acordoId = String(body.acordo_id || "");
       const total = Number(body.valor_total);
+      const entrada = Number(body.valor_entrada || 0);
       const parcelas = Array.isArray(body.parcelas) ? body.parcelas as ParcelaInput[] : [];
       const formaParcelas = String(body.forma_parcelas || "boleto");
       const contaParcelas = String(body.conta_parcelas_id || "");
+      const formaEntrada = String(body.forma_entrada || "");
+      const contaEntrada = String(body.conta_entrada_id || "");
+      const dataEntrada = String(body.data_entrada || hojeBrasil());
+      const observacoes = String(body.observacoes || "").trim() || null;
       const dataValida = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
-      if (!acordoId || !Number.isFinite(total) || total <= 0 || !parcelas.length ||
+      if (!acordoId || !Number.isFinite(total) || total <= 0 || !Number.isFinite(entrada) || !Number.isInteger(entrada) || entrada < 0 ||
           parcelas.some(p => !Number.isFinite(Number(p.valor)) || Number(p.valor) <= 0 || !dataValida(String(p.data_vencimento))) ||
-          !FORMAS.has(formaParcelas) || !contaParcelas) return erro("Confira o total, as parcelas, os vencimentos e a conta de destino.");
+          !FORMAS.has(formaParcelas) || (parcelas.length > 0 && !contaParcelas)) return erro("Confira o total, a entrada, as parcelas, os vencimentos e a conta de destino.");
       const { data: acordoEditar, error: acordoEditarErr } = await db.from("acordos_mensalidades")
-        .select("id,situacao,valor_entrada,movimentacao_entrada_id").eq("id", acordoId).maybeSingle();
+        .select("id,socio_id,numero,situacao,valor_total,valor_entrada,quantidade_parcelas,entrada_recebida,data_entrada,forma_entrada,conta_entrada_id,movimentacao_entrada_id,observacoes")
+        .eq("id", acordoId).maybeSingle();
       if (acordoEditarErr) throw acordoEditarErr;
       if (!acordoEditar || acordoEditar.situacao !== "ativo") return erro("Somente acordos ativos podem ser editados.", 409);
-      if (acordoEditar.movimentacao_entrada_id || Number(acordoEditar.valor_entrada || 0) > 0)
-        return erro("Este acordo possui entrada registrada. Para proteger o histórico financeiro, não é possível alterar suas condições por aqui.", 409);
-      const { data: pagas, error: pagasErr } = await db.from("acordos_mensalidades_parcelas")
-        .select("id").eq("acordo_id", acordoId).eq("situacao", "pago").limit(1);
-      if (pagasErr) throw pagasErr;
-      if ((pagas || []).length) return erro("Este acordo já possui parcelas recebidas. Não é possível alterar suas condições.", 409);
-      if (Math.abs(parcelas.reduce((s,p)=>s+Number(p.valor || 0),0)-total) > 0.01)
-        return erro("A soma das parcelas deve ser igual ao valor total do acordo.");
-      const { data: contaEdit, error: contaEditErr } = await db.from("contas_bancarias")
-        .select("id,ativo").eq("id", contaParcelas).maybeSingle();
-      if (contaEditErr) throw contaEditErr;
-      if (!contaEdit || contaEdit.ativo === false) return erro("Conta de destino inválida ou inativa.");
-      const { error: removeParcelasErr } = await db.from("acordos_mensalidades_parcelas")
-        .delete().eq("acordo_id", acordoId).eq("situacao", "em_aberto");
-      if (removeParcelasErr) throw removeParcelasErr;
-      const { error: criaParcelasErr } = await db.from("acordos_mensalidades_parcelas").insert(parcelas.map((p,i)=>({
-        acordo_id: acordoId, numero: i+1, descricao: "Parcela " + (i+1),
-        valor: Number(p.valor), data_vencimento: p.data_vencimento,
-        situacao: "em_aberto", forma_pagamento: formaParcelas, conta_bancaria_id: contaParcelas,
-      })));
-      if (criaParcelasErr) throw criaParcelasErr;
-      const { error: atualizaAcordoErr } = await db.from("acordos_mensalidades")
-        .update({ valor_total: total, quantidade_parcelas: parcelas.length }).eq("id", acordoId);
-      if (atualizaAcordoErr) throw atualizaAcordoErr;
-      return NextResponse.json({ ok: true, message: "Condições do acordo atualizadas." });
+      const { data: parcelasAtuais, error: parcelasAtuaisErr } = await db.from("acordos_mensalidades_parcelas")
+        .select("*").eq("acordo_id", acordoId).order("numero");
+      if (parcelasAtuaisErr) throw parcelasAtuaisErr;
+      const parcelasPagas = (parcelasAtuais || []).filter(p => p.situacao === "pago");
+      const parcelasAbertas = (parcelasAtuais || []).filter(p => p.situacao === "em_aberto");
+      const valorParcelasPagas = parcelasPagas.reduce((s, p) => s + Number(p.valor || 0), 0);
+      const entradaProtegida = Boolean(acordoEditar.entrada_recebida || acordoEditar.movimentacao_entrada_id);
+      if (entradaProtegida && Math.abs(entrada - Number(acordoEditar.valor_entrada || 0)) > 0.009)
+        return erro("A entrada já foi recebida e está protegida. Para corrigir um recebimento, faça o estorno financeiro correspondente antes de alterar o acordo.", 409);
+      if (entrada + valorParcelasPagas > total)
+        return erro("O valor total não pode ser menor que a entrada e as parcelas já recebidas.", 409);
+      const saldoEmAberto = total - entrada - valorParcelasPagas;
+      if (Math.abs(parcelas.reduce((s,p)=>s+Number(p.valor || 0),0)-saldoEmAberto) > 0.01)
+        return erro("A soma das parcelas em aberto deve corresponder ao saldo restante do acordo.");
+      if (saldoEmAberto > 0.009 && (!parcelas.length || !contaParcelas))
+        return erro("Informe as parcelas e a conta de destino para o saldo em aberto.");
+      if (entrada > 0 && !entradaProtegida && (!contaEntrada || !FORMAS_ENTRADA.has(formaEntrada) || !dataValida(dataEntrada)))
+        return erro("Informe a data, a conta e a forma de pagamento da entrada.");
+      const contasNecessarias = [...new Set([...(saldoEmAberto > 0.009 ? [contaParcelas] : []), ...(entrada > 0 && !entradaProtegida ? [contaEntrada] : [])])];
+      if (contasNecessarias.length) {
+        const { data: contasValidas, error: contasErr } = await db.from("contas_bancarias")
+          .select("id,ativo").in("id", contasNecessarias);
+        if (contasErr) throw contasErr;
+        if ((contasValidas || []).length !== contasNecessarias.length || (contasValidas || []).some(c => c.ativo === false))
+          return erro("Uma das contas selecionadas está inválida ou inativa.");
+      }
+      if (parcelasAbertas.some(p => p.movimentacao_id))
+        return erro("Há parcela em aberto vinculada a uma movimentação financeira. Confira o Financeiro antes de editar.", 409);
+
+      let novoMovimentoEntradaId: string | null = null;
+      let novasParcelasIds: string[] = [];
+      try {
+        if (entrada > 0 && !entradaProtegida) {
+          const { data: socio, error: socioErr } = await db.from("socios").select("nome").eq("id", acordoEditar.socio_id).maybeSingle();
+          if (socioErr) throw socioErr;
+          const { data: movimento, error: movErr } = await db.from("movimentacoes_financeiras").insert({
+            conta_bancaria_id: contaEntrada, conta_destino_id: null, tipo: "entrada",
+            categoria: "Acordo de mensalidades", descricao: "Entrada de acordo — " + (socio?.nome || "Sócio"),
+            valor: entrada, data_movimentacao: dataEntrada, forma_pagamento: formaEntrada,
+            origem_tipo: "acordo_mensalidades_entrada", origem_id: acordoId,
+            socio_id: acordoEditar.socio_id, dependente_id: null, created_by: auth.usuario.id,
+            conciliado: false, observacoes: "Entrada do acordo " + (acordoEditar.numero || acordoId) + ".",
+          }).select("id").single();
+          if (movErr) throw movErr;
+          novoMovimentoEntradaId = movimento.id;
+        }
+        const novasParcelas = parcelas.map((p, i) => ({
+          acordo_id: acordoId, numero: parcelasPagas.length + i + 1,
+          descricao: "Parcela " + (parcelasPagas.length + i + 1),
+          valor: Number(p.valor), data_vencimento: p.data_vencimento,
+          situacao: "em_aberto", forma_pagamento: formaParcelas, conta_bancaria_id: contaParcelas,
+        }));
+        if (novasParcelas.length) {
+          const { data: criadas, error: criaParcelasErr } = await db.from("acordos_mensalidades_parcelas")
+            .insert(novasParcelas).select("id");
+          if (criaParcelasErr) throw criaParcelasErr;
+          novasParcelasIds = (criadas || []).map(p => String(p.id));
+        }
+        const atualizacao: Record<string, unknown> = {
+          valor_total: total,
+          valor_entrada: entrada,
+          quantidade_parcelas: parcelasPagas.length + parcelas.length,
+          observacoes,
+        };
+        if (!entradaProtegida) {
+          atualizacao.entrada_recebida = entrada > 0;
+          atualizacao.data_entrada = entrada > 0 ? dataEntrada : null;
+          atualizacao.forma_entrada = entrada > 0 ? formaEntrada : null;
+          atualizacao.conta_entrada_id = entrada > 0 ? contaEntrada : null;
+          atualizacao.movimentacao_entrada_id = novoMovimentoEntradaId;
+        }
+        const { error: atualizaAcordoErr } = await db.from("acordos_mensalidades")
+          .update(atualizacao).eq("id", acordoId);
+        if (atualizaAcordoErr) throw atualizaAcordoErr;
+        if (parcelasAbertas.length) {
+          const idsAntigos = parcelasAbertas.map(p => String(p.id));
+          const { error: removeAntigasErr } = await db.from("acordos_mensalidades_parcelas")
+            .delete().in("id", idsAntigos);
+          if (removeAntigasErr) throw removeAntigasErr;
+        }
+        return NextResponse.json({ ok: true, message: "Acordo atualizado. Entradas e parcelas já recebidas foram preservadas; somente o saldo em aberto foi ajustado." });
+      } catch (e) {
+        if (novasParcelasIds.length) await db.from("acordos_mensalidades_parcelas").delete().in("id", novasParcelasIds);
+        if (novoMovimentoEntradaId) await db.from("movimentacoes_financeiras").delete().eq("id", novoMovimentoEntradaId);
+        await db.from("acordos_mensalidades").update({
+          valor_total: acordoEditar.valor_total,
+          valor_entrada: acordoEditar.valor_entrada,
+          quantidade_parcelas: acordoEditar.quantidade_parcelas,
+          observacoes: acordoEditar.observacoes,
+          entrada_recebida: acordoEditar.entrada_recebida,
+          data_entrada: acordoEditar.data_entrada,
+          forma_entrada: acordoEditar.forma_entrada,
+          conta_entrada_id: acordoEditar.conta_entrada_id,
+          movimentacao_entrada_id: acordoEditar.movimentacao_entrada_id,
+        }).eq("id", acordoId);
+        throw e;
+      }
     }
     if (body.acao === "cancelar") {
       const acordoId = String(body.acordo_id || "");
