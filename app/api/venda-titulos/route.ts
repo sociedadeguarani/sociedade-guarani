@@ -306,8 +306,13 @@ export async function POST(request: Request) {
       } catch (mensalidadeError) {
         const primeiraParcela = ((parcelasCriadas || []) as ParcelaVendaRow[]).find((p) => Number(p.numero) === 1);
         if (registrarEntrada && primeiraParcela?.id) {
+          const { data: recebimentosFalhos } = await db.from("vendas_titulos_recebimentos")
+            .select("id,movimentacao_id").eq("parcela_id", primeiraParcela.id);
+          const movimentoIds = (recebimentosFalhos || []).map(item => item.movimentacao_id).filter(Boolean);
+          if (movimentoIds.length) await db.from("movimentacoes_financeiras").delete().in("id", movimentoIds);
           await db.from("movimentacoes_financeiras").delete()
             .eq("origem_tipo", "venda_titulo_parcela").eq("origem_id", primeiraParcela.id);
+          await db.from("vendas_titulos_recebimentos").delete().eq("parcela_id", primeiraParcela.id);
         }
         await db.from("vendas_titulos_parcelas").delete().eq("venda_titulo_id", contrato.id);
         await db.from("vendas_titulos").delete().eq("id", contrato.id);
