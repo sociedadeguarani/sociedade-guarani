@@ -662,7 +662,7 @@ export async function POST(request: NextRequest) {
       const auditoria = [
         String(movimento.observacoes || "").trim(),
         `[CORRECAO_RECEBIMENTO_TEMPORADA] ${instante} | usuario: ${nomeUsuario} (${auth.user.id}) | parcela_id: ${parcelaId} | forma: ${formaAnterior || "—"} -> ${formaPagamento} | conta_id: ${contaAnterior || "—"} -> ${contaNova || "—"} | conciliado: ${movimento.conciliado ? "sim" : "não"} | data_conciliacao preservada: ${movimento.data_conciliacao || "—"}`,
-      ].filter(Boolean).join("\\n");
+      ].filter(Boolean).join("\n");
 
       // Atualiza a mesma movimentação de origem. Não cria entrada nova e não
       // modifica valor, data, conciliado ou data_conciliacao.
