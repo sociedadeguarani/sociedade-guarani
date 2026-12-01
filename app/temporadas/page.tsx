@@ -191,6 +191,7 @@ export default function TemporadasPage() {
   const [novoParticipanteTelefone, setNovoParticipanteTelefone] = useState("");
   const [novoParticipanteParentesco, setNovoParticipanteParentesco] = useState("Filho(a)");
   const [abrirPagamento, setAbrirPagamento] = useState<Parcela | null>(null);
+  const [modoCorrecaoPagamento, setModoCorrecaoPagamento] = useState(false);
   const [temporadaPagamento, setTemporadaPagamento] = useState<Temporada | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [carregando, setCarregando] = useState(true);
@@ -673,7 +674,8 @@ export default function TemporadasPage() {
   function abrirModalPagamento(t: Temporada, p: Parcela) {
     setTemporadaPagamento(t);
     setAbrirPagamento(p);
-    setPagamentoData(hoje);
+    setModoCorrecaoPagamento(p.situacao === "pago");
+    setPagamentoData(p.data_pagamento || hoje);
     setPagamentoForma(p.forma_pagamento || "pix");
     setPagamentoConta(p.conta_bancaria_id || contas[0]?.id || "");
     setChequeNumero(p.cheque_numero || "");
@@ -694,7 +696,7 @@ export default function TemporadasPage() {
     try {
       const accessToken = await token();
       const form = new FormData();
-      form.set("acao", "registrar_pagamento");
+      form.set("acao", modoCorrecaoPagamento ? "corrigir_pagamento_conciliado" : "registrar_pagamento");
       form.set("temporada_id", temporadaPagamento.id);
       form.set("parcela_id", abrirPagamento.id);
       form.set("data_pagamento", pagamentoData);
@@ -714,11 +716,14 @@ export default function TemporadasPage() {
       if (!resposta.ok) throw new Error(resultado?.error || "Não foi possível registrar o pagamento.");
 
       setMensagem(
-        resultado?.movimentacao_id
-          ? "Pagamento confirmado e lançado no Financeiro."
-          : "Pagamento registrado. A parcela ficará em compensação até a confirmação."
+        modoCorrecaoPagamento
+          ? "Recebimento corrigido. A conciliação, a data e o histórico financeiro foram preservados."
+          : resultado?.movimentacao_id
+            ? "Pagamento confirmado e lançado no Financeiro."
+            : "Pagamento registrado. A parcela ficará em compensação até a confirmação."
       );
       setAbrirPagamento(null);
+      setModoCorrecaoPagamento(false);
       setTemporadaPagamento(null);
       setPagamentoComprovante(null);
       await carregar();
@@ -823,6 +828,7 @@ export default function TemporadasPage() {
                 {filtradas.map((t) => {
                   const pagos = t.parcelas.filter((p) => p.situacao === "pago").reduce((s, p) => s + Number(p.valor), 0);
                   const pendentes = t.parcelas.filter((p) => p.situacao !== "pago" && p.situacao !== "cancelado");
+                  const recebidas = t.parcelas.filter((p) => p.situacao === "pago");
                   return (
                     <div key={t.id} className="p-5">
                       <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
@@ -872,6 +878,17 @@ export default function TemporadasPage() {
                           <p className="mt-1 text-lg font-black text-[#005a3c]">
                             {moeda(pagos)} <span className="text-xs font-semibold text-[#82918a]">de {moeda(t.valor_total)}</span>
                           </p>
+                          {recebidas.length > 0 && (
+                            <div className="mt-3 space-y-2">
+                              <p className="text-[11px] font-bold uppercase tracking-wide text-[#718078]">Recebimentos registrados — clique para corrigir</p>
+                              {recebidas.map((p) => (
+                                <button key={p.id} onClick={() => abrirModalPagamento(t, p)} className="flex w-full items-center justify-between rounded-xl border border-emerald-200 bg-white px-3 py-2 text-left text-xs hover:border-[#005a3c]">
+                                  <span><b>{p.descricao || `Parcela ${p.numero}`}</b><span className="ml-2 text-[#7b8a83]">{formaLabel(p.forma_pagamento)} · {dataBr(p.data_pagamento)}</span></span>
+                                  <span className="font-black">{moeda(p.valor)} <Pencil className="ml-1 inline h-3 w-3" /></span>
+                                </button>
+                              ))}
+                            </div>
+                          )}
                           {pendentes.length > 0 && (
                             <div className="mt-3 space-y-2">
                               {pendentes.map((p) => (
@@ -1256,7 +1273,7 @@ export default function TemporadasPage() {
           <div className="w-full max-w-lg rounded-3xl bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b p-5">
               <div>
-                <h2 className="text-lg font-black text-[#005a3c]">Confirmar pagamento</h2>
+                <h2 className="text-lg font-black text-[#005a3c]">{modoCorrecaoPagamento ? "Corrigir recebimento" : "Confirmar pagamento"}</h2>
                 <p className="text-sm text-[#718078]">{temporadaPagamento.responsavel_nome || "Responsável não informado"} · {abrirPagamento.descricao}</p>
               </div>
               <button onClick={() => setAbrirPagamento(null)}><X /></button>
@@ -1268,7 +1285,7 @@ export default function TemporadasPage() {
               </div>
               <label className="block">
                 <span className="mb-1 block text-xs font-bold uppercase text-[#718078]">Data do pagamento</span>
-                <input type="date" value={pagamentoData} onChange={(e) => setPagamentoData(e.target.value)} className="w-full rounded-xl border px-3 py-3" />
+                <input type="date" value={pagamentoData} onChange={(e) => setPagamentoData(e.target.value)} disabled={modoCorrecaoPagamento} className="w-full rounded-xl border px-3 py-3 disabled:bg-slate-100 disabled:text-slate-500" />
               </label>
               <label className="block">
                 <span className="mb-1 block text-xs font-bold uppercase text-[#718078]">Forma</span>
@@ -1309,14 +1326,16 @@ export default function TemporadasPage() {
                 </label>
               )}
               <div className="rounded-xl bg-[#fff8f2] p-3 text-xs text-[#7b6b60]">
-                PIX/dinheiro/transferência/boleto confirmado gera uma <b>Entrada</b> vinculada à parcela. Cheque fica como <b>em compensação</b>.
+                {modoCorrecaoPagamento
+                  ? <>A correção altera a forma de pagamento e a conta do recebimento já lançado. A conciliação bancária e a data original serão mantidas; o sistema registrará a alteração no histórico.</>
+                  : <>PIX/dinheiro/transferência/boleto confirmado gera uma <b>Entrada</b> vinculada à parcela. Cheque fica como <b>em compensação</b>.</>}
               </div>
             </div>
             <div className="flex justify-end gap-3 border-t p-5">
               <button onClick={() => setAbrirPagamento(null)} className="rounded-xl border px-5 py-2.5 font-bold">Cancelar</button>
               <button disabled={salvando} onClick={() => void confirmarPagamento()} className="inline-flex items-center gap-2 rounded-xl bg-[#005a3c] px-5 py-2.5 font-bold text-white disabled:opacity-50">
                 <CheckCircle2 className="h-4 w-4" />
-                {salvando ? "Registrando..." : "Confirmar pagamento"}
+                {salvando ? "Salvando..." : modoCorrecaoPagamento ? "Salvar correção" : "Confirmar pagamento"}
               </button>
             </div>
           </div>
