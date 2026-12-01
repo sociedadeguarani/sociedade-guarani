@@ -607,6 +607,114 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    if (acao === "corrigir_pagamento_conciliado") {
+      const temporadaId = String(body.temporada_id || "").trim();
+      const parcelaId = String(body.parcela_id || "").trim();
+      const formaPagamento = String(body.forma_pagamento || "").trim().toLowerCase();
+      const contaId = body.conta_bancaria_id ? String(body.conta_bancaria_id).trim() : null;
+
+      if (!temporadaId || !parcelaId || !formaPagamento) {
+        return jsonError("Temporada, parcela e forma de pagamento são obrigatórios.");
+      }
+      if (formaPagamento !== "cheque" && !contaId) {
+        return jsonError("Selecione a conta correta para o recebimento.");
+      }
+
+      const { data: parcela, error: erroParcela } = await auth.db
+        .from("temporadas_parcelas")
+        .select("*")
+        .eq("id", parcelaId)
+        .eq("temporada_id", temporadaId)
+        .maybeSingle();
+      if (erroParcela) throw erroParcela;
+      if (!parcela || parcela.situacao !== "pago") {
+        return jsonError("Somente recebimentos já confirmados podem ser corrigidos por esta opção.", 409);
+      }
+
+      const { data: movimento, error: erroMovimento } = await auth.db
+        .from("movimentacoes_financeiras")
+        .select("id,conta_bancaria_id,forma_pagamento,conciliado,data_conciliacao,observacoes,origem_tipo,origem_id")
+        .eq("origem_tipo", "temporada_parcela")
+        .eq("origem_id", parcelaId)
+        .maybeSingle();
+      if (erroMovimento) throw erroMovimento;
+      if (!movimento) {
+        return jsonError("A entrada financeira vinculada não foi encontrada. Nenhuma alteração foi feita.", 404);
+      }
+
+      if (contaId) {
+        const { data: conta, error: erroConta } = await auth.db
+          .from("contas_bancarias")
+          .select("id,ativo")
+          .eq("id", contaId)
+          .maybeSingle();
+        if (erroConta) throw erroConta;
+        if (!conta || conta.ativo !== true) {
+          return jsonError("A conta selecionada não existe ou está inativa.", 400);
+        }
+      }
+
+      const contaAnterior = movimento.conta_bancaria_id || null;
+      const formaAnterior = movimento.forma_pagamento || parcela.forma_pagamento || null;
+      const contaNova = formaPagamento === "cheque" ? contaAnterior : contaId;
+      const instante = new Date().toISOString();
+      const nomeUsuario = auth.user.email || auth.user.id;
+      const auditoria = [
+        String(movimento.observacoes || "").trim(),
+        `[CORRECAO_RECEBIMENTO_TEMPORADA] ${instante} | usuario: ${nomeUsuario} (${auth.user.id}) | parcela_id: ${parcelaId} | forma: ${formaAnterior || "—"} -> ${formaPagamento} | conta_id: ${contaAnterior || "—"} -> ${contaNova || "—"} | conciliado: ${movimento.conciliado ? "sim" : "não"} | data_conciliacao preservada: ${movimento.data_conciliacao || "—"}`,
+      ].filter(Boolean).join("\\n");
+
+      // Atualiza a mesma movimentação de origem. Não cria entrada nova e não
+      // modifica valor, data, conciliado ou data_conciliacao.
+      const { data: movimentoAtualizado, error: erroAtualizaMovimento } = await auth.db
+        .from("movimentacoes_financeiras")
+        .update({
+          forma_pagamento: formaPagamento,
+          conta_bancaria_id: contaNova,
+          observacoes: auditoria,
+        })
+        .eq("id", movimento.id)
+        .eq("origem_tipo", "temporada_parcela")
+        .eq("origem_id", parcelaId)
+        .select("id,conta_bancaria_id,forma_pagamento,conciliado,data_conciliacao")
+        .maybeSingle();
+      if (erroAtualizaMovimento) throw erroAtualizaMovimento;
+      if (!movimentoAtualizado) {
+        return jsonError("O recebimento foi alterado por outra operação. Atualize a tela e tente novamente.", 409);
+      }
+
+      const { error: erroAtualizaParcela } = await auth.db
+        .from("temporadas_parcelas")
+        .update({
+          forma_pagamento: formaPagamento,
+          conta_bancaria_id: contaNova,
+        })
+        .eq("id", parcelaId)
+        .eq("temporada_id", temporadaId)
+        .eq("situacao", "pago");
+
+      if (erroAtualizaParcela) {
+        // Compensação: se a parcela não puder ser sincronizada, restaura os
+        // campos do movimento sem tocar na conciliação nem na data original.
+        await auth.db.from("movimentacoes_financeiras")
+          .update({
+            forma_pagamento: formaAnterior,
+            conta_bancaria_id: contaAnterior,
+            observacoes: movimento.observacoes || null,
+          })
+          .eq("id", movimento.id);
+        throw erroAtualizaParcela;
+      }
+
+      return NextResponse.json({
+        ok: true,
+        movimentacao_id: movimento.id,
+        conciliado: movimentoAtualizado.conciliado,
+        data_conciliacao: movimentoAtualizado.data_conciliacao,
+        message: "Recebimento corrigido. A movimentação original e a conciliação foram preservadas.",
+      });
+    }
+
     if (acao === "registrar_pagamento") {
       const temporadaId = String(body.temporada_id || "").trim();
       const parcelaId = String(body.parcela_id || "").trim();
