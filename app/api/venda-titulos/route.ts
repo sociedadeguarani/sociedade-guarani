@@ -228,7 +228,7 @@ export async function POST(request: Request) {
         situacao: p.recebido === true && i === 0 ? "pago" : "em_aberto",
         data_pagamento: p.recebido === true && i === 0 ? String(p.data_pagamento || dataEntrada) : null,
         forma_pagamento: String(p.forma_pagamento || (i === 0 ? formaEntrada : "boleto")),
-        conta_bancaria_id: p.conta_bancaria_id ? String(p.conta_bancaria_id) : (i === 0 && registrarEntrada ? contaEntradaId : null),
+        conta_bancaria_id: p.conta_bancaria_id ? String(p.conta_bancaria_id) : (i === 0 && registrarEntrada && contaEntradaId ? contaEntradaId : null),
         movimentacao_id: null,
       }));
       const { data: parcelasCriadas, error: parcelasError } = await db.from("vendas_titulos_parcelas").insert(parcelas).select("*");
