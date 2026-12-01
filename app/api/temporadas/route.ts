@@ -631,13 +631,40 @@ export async function POST(request: NextRequest) {
         return jsonError("Somente recebimentos já confirmados podem ser corrigidos por esta opção.", 409);
       }
 
-      const { data: movimento, error: erroMovimento } = await auth.db
-        .from("movimentacoes_financeiras")
-        .select("id,conta_bancaria_id,forma_pagamento,conciliado,data_conciliacao,observacoes,origem_tipo,origem_id")
-        .eq("origem_tipo", "temporada_parcela")
-        .eq("origem_id", parcelaId)
-        .maybeSingle();
-      if (erroMovimento) throw erroMovimento;
+      // Prioriza o vínculo explícito gravado na parcela. Em registros antigos,
+      // tenta também localizar pelo par origem_tipo/origem_id.
+      let movimento: {
+        id: string;
+        conta_bancaria_id: string | null;
+        forma_pagamento: string | null;
+        conciliado: boolean;
+        data_conciliacao: string | null;
+        observacoes: string | null;
+        origem_tipo: string | null;
+        origem_id: string | null;
+      } | null = null;
+
+      if (parcela.movimentacao_id) {
+        const { data, error } = await auth.db
+          .from("movimentacoes_financeiras")
+          .select("id,conta_bancaria_id,forma_pagamento,conciliado,data_conciliacao,observacoes,origem_tipo,origem_id")
+          .eq("id", parcela.movimentacao_id)
+          .maybeSingle();
+        if (error) throw error;
+        movimento = data;
+      }
+
+      if (!movimento) {
+        const { data, error } = await auth.db
+          .from("movimentacoes_financeiras")
+          .select("id,conta_bancaria_id,forma_pagamento,conciliado,data_conciliacao,observacoes,origem_tipo,origem_id")
+          .eq("origem_tipo", "temporada_parcela")
+          .eq("origem_id", parcelaId)
+          .maybeSingle();
+        if (error) throw error;
+        movimento = data;
+      }
+
       if (!movimento) {
         return jsonError("A entrada financeira vinculada não foi encontrada. Nenhuma alteração foi feita.", 404);
       }
@@ -704,6 +731,31 @@ export async function POST(request: NextRequest) {
           })
           .eq("id", movimento.id);
         throw erroAtualizaParcela;
+      }
+
+      // Confirma no banco os dois lados do vínculo antes de informar sucesso.
+      const [{ data: movimentoVerificado, error: erroVerificaMovimento }, { data: parcelaVerificada, error: erroVerificaParcela }] = await Promise.all([
+        auth.db.from("movimentacoes_financeiras")
+          .select("id,conta_bancaria_id,forma_pagamento,conciliado,data_conciliacao")
+          .eq("id", movimento.id)
+          .maybeSingle(),
+        auth.db.from("temporadas_parcelas")
+          .select("id,conta_bancaria_id,forma_pagamento")
+          .eq("id", parcelaId)
+          .eq("temporada_id", temporadaId)
+          .maybeSingle(),
+      ]);
+      if (erroVerificaMovimento) throw erroVerificaMovimento;
+      if (erroVerificaParcela) throw erroVerificaParcela;
+      if (
+        !movimentoVerificado ||
+        !parcelaVerificada ||
+        movimentoVerificado.conta_bancaria_id !== contaNova ||
+        parcelaVerificada.conta_bancaria_id !== contaNova ||
+        movimentoVerificado.forma_pagamento !== formaPagamento ||
+        parcelaVerificada.forma_pagamento !== formaPagamento
+      ) {
+        throw new Error("A correção não foi confirmada no banco. Atualize a tela e tente novamente; a conciliação original foi mantida.");
       }
 
       return NextResponse.json({
