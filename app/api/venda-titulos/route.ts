@@ -92,9 +92,12 @@ async function criarMovimento(
   db: ReturnType<typeof getServiceClient>, parcela: ParcelaVendaRow, contrato: ContratoVendaRow,
   userId: string, contaId: string, forma: string, data: string,
   comprovanteUrl: string | null = null,
+  opcoes: { valor?: number; origemTipo?: string; origemId?: string; descricao?: string } = {},
 ) {
+  const origemTipo = opcoes.origemTipo || "venda_titulo_parcela";
+  const origemId = opcoes.origemId || parcela.id;
   const { data: existente, error: buscaErro } = await db.from("movimentacoes_financeiras")
-    .select("id,comprovante_url").eq("origem_tipo", "venda_titulo_parcela").eq("origem_id", parcela.id).maybeSingle();
+    .select("id,comprovante_url").eq("origem_tipo", origemTipo).eq("origem_id", origemId).maybeSingle();
   if (buscaErro) throw buscaErro;
   if (existente?.id) {
     if (comprovanteUrl && !existente.comprovante_url) {
@@ -108,9 +111,9 @@ async function criarMovimento(
   const { data: movimento, error } = await db.from("movimentacoes_financeiras").insert({
     conta_bancaria_id: contaId, conta_destino_id: null, grupo_transferencia: null,
     tipo: "entrada", categoria: "Venda de título",
-    descricao: `Venda de título — ${contrato.comprador_nome} — Parcela ${parcela.numero}`,
-    valor: Number(parcela.valor), data_movimentacao: data, forma_pagamento: forma,
-    origem_tipo: "venda_titulo_parcela", origem_id: parcela.id,
+    descricao: opcoes.descricao || `Venda de título — ${contrato.comprador_nome} — Parcela ${parcela.numero}`,
+    valor: Number(opcoes.valor ?? parcela.valor), data_movimentacao: data, forma_pagamento: forma,
+    origem_tipo: origemTipo, origem_id: origemId,
     socio_id: contrato.socio_id, dependente_id: null, created_by: userId,
     comprovante_url: comprovanteUrl,
     conciliado: false, data_conciliacao: null,
@@ -126,7 +129,7 @@ export async function GET(request: Request) {
   const db = getServiceClient();
   try {
     const [contratosResult, sociosResult, contasResult] = await Promise.all([
-      db.from("vendas_titulos").select("*,parcelas:vendas_titulos_parcelas(*)").order("created_at", { ascending: false }),
+      db.from("vendas_titulos").select("*,parcelas:vendas_titulos_parcelas(*,recebimentos:vendas_titulos_recebimentos(*))").order("created_at", { ascending: false }),
       db.from("socios").select("id,nome,matricula,cpf,possui_mensalidade,valor_mensalidade,dia_vencimento,tipo_pagamento,conta_bancaria_id,situacao,ativo").eq("ativo", true).order("nome"),
       db.from("contas_bancarias").select("id,nome,banco").eq("ativo", true).order("nome"),
     ]);
@@ -172,12 +175,13 @@ export async function POST(request: Request) {
       const contaEntradaId = String(body.conta_entrada_id || "");
       const formaEntrada = String(body.forma_entrada || "pix");
       const dataEntrada = String(body.data_entrada || dataHoje());
+      const recebimentosEntrada = Array.isArray(body.recebimentos_entrada) ? body.recebimentos_entrada as Array<{valor:number|string;forma_pagamento:string;conta_bancaria_id:string}> : [];
       const valores: ParcelaVendaInput[] = Array.isArray(body.parcelas) ? body.parcelas as ParcelaVendaInput[] : [];
       if (!socioId || !Number.isFinite(valorTotal) || valorTotal <= 0 || !Number.isInteger(quantidade) || quantidade < 1 || quantidade > 10) {
         return erro("Informe associado, valor total e quantidade de parcelas válida (até 10 parcelas).");
       }
-      if (registrarEntrada && (!contaEntradaId || !/^\d{4}-\d{2}-\d{2}$/.test(dataEntrada) || !FORMAS_PAGAMENTO.has(formaEntrada))) {
-        return erro("Para lançar a entrada, informe a forma de pagamento, a conta/banco que recebeu e a data do recebimento.");
+      if (registrarEntrada && (!/^\d{4}-\d{2}-\d{2}$/.test(dataEntrada) || recebimentosEntrada.length === 0)) {
+        return erro("Informe a data e ao menos uma forma de pagamento para registrar a entrada.");
       }
       if (!registrarEntrada && arquivo) return erro("Anexe o comprovante somente quando registrar a entrada como recebida.");
 
@@ -195,11 +199,14 @@ export async function POST(request: Request) {
       ) || Math.abs(soma - valorTotal) > 0.01) {
         return erro("Confira valores, vencimentos e formas de pagamento. As parcelas precisam somar exatamente o valor total do título.");
       }
-      const contaEntrada = registrarEntrada
-        ? await db.from("contas_bancarias").select("id,ativo").eq("id", contaEntradaId).maybeSingle()
-        : { data: null, error: null };
-      if (contaEntrada.error) throw contaEntrada.error;
-      if (registrarEntrada && (!contaEntrada.data || contaEntrada.data.ativo === false)) return erro("Conta bancária/caixa não encontrada ou inativa.");
+      if (registrarEntrada) {
+        const somaEntrada = recebimentosEntrada.reduce((s, item) => s + Number(item.valor || 0), 0);
+        if (recebimentosEntrada.some(item => !Number.isFinite(Number(item.valor)) || Number(item.valor) <= 0 || !FORMAS_PAGAMENTO.has(String(item.forma_pagamento || "")) || !String(item.conta_bancaria_id || "")) || Math.abs(somaEntrada - Number(valores[0]?.valor || 0)) > 0.01) return erro("As formas de pagamento devem ter valores válidos e somar exatamente o valor da entrada.");
+        const idsContas = [...new Set(recebimentosEntrada.map(item => String(item.conta_bancaria_id)))];
+        const { data: contasValidas, error: contasErro } = await db.from("contas_bancarias").select("id,ativo").in("id", idsContas);
+        if (contasErro) throw contasErro;
+        if (idsContas.some(id => !contasValidas?.some(conta => conta.id === id && conta.ativo !== false))) return erro("Uma das contas/caixas informadas não foi encontrada ou está inativa.");
+      }
 
       const hoje = dataHoje();
       const comp = competenciaAtual();
@@ -230,23 +237,45 @@ export async function POST(request: Request) {
         throw parcelasError;
       }
 
-      // Registra a entrada como uma nova receita do Financeiro, sem depender de um lançamento prévio.
+      // Cada forma de pagamento da entrada gera uma receita independente no Financeiro.
       if (registrarEntrada) {
         const parcelaEntrada = ((parcelasCriadas || []) as ParcelaVendaRow[]).find((p) => Number(p.numero) === 1);
         if (!parcelaEntrada) throw new Error("A parcela de entrada não foi criada.");
+        const movimentosCriados: string[] = [];
+        const recebimentosCriados: string[] = [];
         try {
           const comprovante = await salvarComprovante(db, arquivo, `entrada-${contrato.id}`);
           caminhoComprovante = comprovante?.caminho || null;
-          const movimentoId = await criarMovimento(
-            db, parcelaEntrada, contrato as ContratoVendaRow, auth.usuario.id, contaEntradaId, formaEntrada, dataEntrada,
-            comprovante?.url || null,
-          );
-          const { error: vinculoErro } = await db.from("vendas_titulos_parcelas")
-            .update({ movimentacao_id: movimentoId }).eq("id", parcelaEntrada.id);
-          if (vinculoErro) throw vinculoErro;
+          for (const item of recebimentosEntrada) {
+            const { data: recebimento, error: recebimentoErro } = await db.from("vendas_titulos_recebimentos").insert({
+              parcela_id: parcelaEntrada.id, valor: Number(item.valor), forma_pagamento: item.forma_pagamento,
+              conta_bancaria_id: item.conta_bancaria_id, data_pagamento: dataEntrada,
+              comprovante_url: comprovante?.url || null, created_by: auth.usuario.id,
+            }).select("id").single();
+            if (recebimentoErro) throw recebimentoErro;
+            recebimentosCriados.push(String(recebimento.id));
+            const movimentoId = await criarMovimento(
+              db, parcelaEntrada, contrato as ContratoVendaRow, auth.usuario.id, item.conta_bancaria_id,
+              item.forma_pagamento, dataEntrada, comprovante?.url || null,
+              { valor: Number(item.valor), origemTipo: "venda_titulo_recebimento", origemId: String(recebimento.id),
+                descricao: `Venda de título — ${contrato.comprador_nome} — Entrada (${item.forma_pagamento})` },
+            );
+            movimentosCriados.push(movimentoId);
+            const { error: vinculoErro } = await db.from("vendas_titulos_recebimentos")
+              .update({ movimentacao_id: movimentoId }).eq("id", recebimento.id);
+            if (vinculoErro) throw vinculoErro;
+          }
+          const { error: parcelaErro } = await db.from("vendas_titulos_parcelas").update({
+            situacao: "pago", data_pagamento: dataEntrada,
+            forma_pagamento: recebimentosEntrada.length === 1 ? recebimentosEntrada[0].forma_pagamento : "outro",
+            conta_bancaria_id: recebimentosEntrada.length === 1 ? recebimentosEntrada[0].conta_bancaria_id : null,
+            movimentacao_id: null,
+          }).eq("id", parcelaEntrada.id);
+          if (parcelaErro) throw parcelaErro;
         } catch (financeiroError) {
-          await db.from("movimentacoes_financeiras").delete()
-            .eq("origem_tipo", "venda_titulo_parcela").eq("origem_id", parcelaEntrada.id);
+          if (movimentosCriados.length) await db.from("movimentacoes_financeiras").delete().in("id", movimentosCriados);
+          if (recebimentosCriados.length) await db.from("vendas_titulos_recebimentos").delete().in("id", recebimentosCriados);
+          await db.from("movimentacoes_financeiras").delete().eq("origem_tipo", "venda_titulo_parcela").eq("origem_id", parcelaEntrada.id);
           await db.from("vendas_titulos_parcelas").delete().eq("venda_titulo_id", contrato.id);
           await db.from("vendas_titulos").delete().eq("id", contrato.id);
           await removerComprovante(db, caminhoComprovante);
@@ -288,7 +317,7 @@ export async function POST(request: Request) {
       return NextResponse.json({
         ok: true, contrato,
         message: registrarEntrada
-          ? `Venda ${codigo} cadastrada. Entrada de ${Number(valores[0].valor).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} lançada no Financeiro.`
+          ? `Venda ${codigo} cadastrada. Entrada de ${Number(valores[0].valor).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} lançada no Financeiro em ${recebimentosEntrada.length} recebimento(s).`
           : `Venda ${codigo} cadastrada com a entrada em aberto. Mensalidade da competência ${comp} verificada.`,
       });
     }
