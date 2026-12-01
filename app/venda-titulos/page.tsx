@@ -180,7 +180,7 @@ export default function VendaTitulosPage() {
       const resultado = await requisicao("/api/venda-titulos", { method: "POST", body: formData });
       setSucesso(resultado.message || "Venda de título cadastrada com sucesso.");
       setModalNovo(false); setSocioId(""); setBuscaSocio(""); setObservacoes(""); setComprovanteEntrada(null);
-      setRecebimentosEntrada([{ valor: "500", forma_pagamento: "pix", conta_bancaria_id: "" }]); setRegistrarEntrada(true); setDataEntrada(hoje);
+      setRecebimentosEntrada([{ valor: "500", forma_pagamento: "pix", conta_bancaria_id: "" }]); setValorEntrada("500"); setRegistrarEntrada(true); setDataEntrada(hoje);
       setQuantidade("2"); setDatasVencimento([hoje, somarMeses(hoje, 1), somarMeses(hoje, 2)]);
       await carregar();
     } catch (e) { setErro(e instanceof Error ? e.message : "Erro ao cadastrar venda."); }
