@@ -8,7 +8,9 @@ import { FileText, Plus, RefreshCw, CheckCircle2, Search, X, CalendarDays } from
 
 type Socio = { id: string; nome: string; matricula: string | number | null; cpf: string | null; possui_mensalidade: boolean | null; valor_mensalidade: number | null };
 type Conta = { id: string; nome: string; banco?: string | null };
-type Parcela = { id: string; numero: number; descricao: string; valor: number; data_vencimento: string; situacao: string; data_pagamento?: string | null; forma_pagamento?: string | null; conta_bancaria_id?: string | null; movimentacao_id?: string | null };
+type RecebimentoEntrada = { valor: string; forma_pagamento: string; conta_bancaria_id: string };
+type RecebimentoSalvo = { id: string; valor: number; forma_pagamento: string; conta_bancaria_id: string; data_pagamento: string; movimentacao_id?: string | null };
+type Parcela = { id: string; numero: number; descricao: string; valor: number; data_vencimento: string; situacao: string; data_pagamento?: string | null; forma_pagamento?: string | null; conta_bancaria_id?: string | null; movimentacao_id?: string | null; recebimentos?: RecebimentoSalvo[] };
 type Contrato = { id: string; codigo: string; comprador_nome: string; socio_id: string; valor_total: number; situacao: string; data_contratacao: string; parcelas: Parcela[] };
 
 const moeda = (v: number) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -35,8 +37,7 @@ export default function VendaTitulosPage() {
   const [quantidade, setQuantidade] = useState("2");
   const [datasVencimento, setDatasVencimento] = useState<string[]>([hoje, somarMeses(hoje, 1), somarMeses(hoje, 2)]);
   const [registrarEntrada, setRegistrarEntrada] = useState(true);
-  const [formaEntrada, setFormaEntrada] = useState("pix");
-  const [contaEntrada, setContaEntrada] = useState("");
+  const [recebimentosEntrada, setRecebimentosEntrada] = useState<RecebimentoEntrada[]>([{ valor: "500", forma_pagamento: "pix", conta_bancaria_id: "" }]);
   const [dataEntrada, setDataEntrada] = useState(hoje);
   const [comprovanteEntrada, setComprovanteEntrada] = useState<File | null>(null);
   const [observacoes, setObservacoes] = useState("");
@@ -145,7 +146,9 @@ export default function VendaTitulosPage() {
     try {
       if (!socioId) throw new Error("Selecione o associado comprador.");
       const valores = gerarValores();
-      if (registrarEntrada && !contaEntrada) throw new Error("Selecione o banco ou caixa que recebeu a entrada.");
+      const somaRecebimentos = recebimentosEntrada.reduce((s, item) => s + Number(String(item.valor).replace(",", ".") || 0), 0);
+      if (registrarEntrada && (recebimentosEntrada.length === 0 || recebimentosEntrada.some(item => Number(String(item.valor).replace(",", ".")) <= 0 || !item.conta_bancaria_id || !item.forma_pagamento))) throw new Error("Informe valor, forma de pagamento e conta para cada recebimento.");
+      if (registrarEntrada && Math.abs(somaRecebimentos - Number(valorEntrada.replace(",", "."))) > 0.009) throw new Error("A soma das formas de pagamento precisa ser igual ao valor da entrada.");
       if (comprovanteEntrada && comprovanteEntrada.size > 8 * 1024 * 1024) throw new Error("O comprovante deve ter até 8 MB.");
       if (datasVencimento.length < valores.length || datasVencimento.slice(0, valores.length).some((data) => !/^\d{4}-\d{2}-\d{2}$/.test(data))) {
         throw new Error("Informe o vencimento de cada parcela.");
@@ -156,12 +159,10 @@ export default function VendaTitulosPage() {
         // Quando a contratação é em débito em conta, mantém essa forma e a
         // conta escolhida nas parcelas futuras como previsão, sem baixá-las.
         // Os lançamentos no Financeiro só são criados quando cada parcela for recebida.
-        forma_pagamento: i === 0 ? formaEntrada : formaEntrada === "debito_em_conta" ? "debito_em_conta" : "boleto",
+        forma_pagamento: i === 0 ? (recebimentosEntrada.length === 1 ? recebimentosEntrada[0].forma_pagamento : "outro") : "boleto",
         recebido: i === 0 && registrarEntrada,
         data_pagamento: i === 0 && registrarEntrada ? dataEntrada : null,
-        conta_bancaria_id: i === 0 && registrarEntrada
-          ? contaEntrada
-          : registrarEntrada && formaEntrada === "debito_em_conta" ? contaEntrada : null,
+        conta_bancaria_id: i === 0 && registrarEntrada && recebimentosEntrada.length === 1 ? recebimentosEntrada[0].conta_bancaria_id : null,
       }));
       setSalvando(true);
       const formData = new FormData();
@@ -170,14 +171,16 @@ export default function VendaTitulosPage() {
         valor_total: Number(valorTotal.replace(",", ".")),
         quantidade_parcelas: valores.length, primeiro_vencimento: datasVencimento[0],
         parcelas, registrar_entrada: registrarEntrada,
-        forma_entrada: formaEntrada, conta_entrada_id: registrarEntrada ? contaEntrada : null,
+        forma_entrada: recebimentosEntrada[0]?.forma_pagamento || "outro",
+        conta_entrada_id: recebimentosEntrada.length === 1 ? recebimentosEntrada[0]?.conta_bancaria_id : null,
+        recebimentos_entrada: registrarEntrada ? recebimentosEntrada.map(item => ({ valor: Number(String(item.valor).replace(",", ".")), forma_pagamento: item.forma_pagamento, conta_bancaria_id: item.conta_bancaria_id })) : [],
         data_entrada: dataEntrada, observacoes,
       }));
       if (comprovanteEntrada) formData.append("comprovante", comprovanteEntrada);
       const resultado = await requisicao("/api/venda-titulos", { method: "POST", body: formData });
       setSucesso(resultado.message || "Venda de título cadastrada com sucesso.");
       setModalNovo(false); setSocioId(""); setBuscaSocio(""); setObservacoes(""); setComprovanteEntrada(null);
-      setContaEntrada(""); setRegistrarEntrada(true); setFormaEntrada("pix"); setDataEntrada(hoje);
+      setRecebimentosEntrada([{ valor: "500", forma_pagamento: "pix", conta_bancaria_id: "" }]); setRegistrarEntrada(true); setDataEntrada(hoje);
       setQuantidade("2"); setDatasVencimento([hoje, somarMeses(hoje, 1), somarMeses(hoje, 2)]);
       await carregar();
     } catch (e) { setErro(e instanceof Error ? e.message : "Erro ao cadastrar venda."); }
