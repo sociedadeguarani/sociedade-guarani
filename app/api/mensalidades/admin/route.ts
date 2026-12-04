@@ -1415,7 +1415,7 @@ export async function POST(request: Request) {
       // a nova tarifa bancária.
       const { data: tarifasExistentes, error: erroTarifasExistentes } = await db
         .from("movimentacoes_financeiras")
-        .select("id,origem_id")
+        .select("id,origem_id,valor,conciliado")
         .eq("origem_tipo", "tarifa_mensalidade")
         .in("origem_id", idsParaBaixar);
 
@@ -1526,21 +1526,11 @@ export async function POST(request: Request) {
         }
       }
 
-      const tarifasAtivasSemCiclo = (tarifasExistentes || []).filter(
-        (tarifa: MovimentoMensalidadeRow) => !idsTarifasArquivadas.has(String(tarifa.id))
-      );
-      if (tarifasAtivasSemCiclo.length > 0) {
-        const nomes = registrosParaBaixar
-          .filter((r: MensalidadeRow) => tarifasAtivasSemCiclo.some((t: MovimentoMensalidadeRow) => String(t.origem_id) === String(r.id)))
-          .map((r: MensalidadeRow) => mapaSociosBaixa.get(String(r.socio_id))?.nome || r.socio_id)
-          .join(", ");
-        if (nomes) {
-          return NextResponse.json(
-            { error: `Existe tarifa bancária anterior ainda vinculada à mensalidade de ${nomes}. A baixa foi bloqueada para conferência, sem alterar o financeiro.` },
-            { status: 409 }
-          );
-        }
-      }
+      // Uma tarifa já vinculada à mensalidade não deve, por si só, bloquear
+      // a baixa. Ela pode ser um lançamento de uma tentativa anterior que
+      // falhou antes de confirmar a mensalidade. No processamento abaixo,
+      // reaproveitamos esse lançamento e atualizamos seu valor somente se
+      // ainda não estiver conciliado, preservando movimentos já conciliados.
 
       // Validar todo o lote antes de alterar qualquer registro evita uma
       // baixa parcial quando uma das mensalidades está com valor inválido.
@@ -1574,11 +1564,39 @@ export async function POST(request: Request) {
           registro.valor_base ?? registro.valor ?? 0
         );
 
+        const tarifaExistente = (tarifasExistentes || []).find(
+          (tarifa: MovimentoMensalidadeRow) => String(tarifa.origem_id) === String(registro.id)
+        );
+        const tarifaConfiguradaAtual = valorTarifa(
+          tarifas || [],
+          tipoPagamentoOriginal,
+          contaTarifa
+        );
+
+        // Se já existe uma tarifa não conciliada vinculada a esta mensalidade,
+        // sincronizamos seu valor com o cadastro bancário atual e a reutilizamos.
+        // Se já foi conciliada, preservamos o valor efetivamente registrado no
+        // Financeiro para não reescrever histórico bancário.
+        let tarifaParaCalculo = tarifaConfiguradaAtual;
+        if (tarifaExistente) {
+          if (tarifaExistente.conciliado) {
+            tarifaParaCalculo = Number(tarifaExistente.valor ?? tarifaConfiguradaAtual);
+          } else if (Number(tarifaExistente.valor || 0) !== tarifaConfiguradaAtual) {
+            const { error: erroAtualizacaoTarifa } = await db
+              .from("movimentacoes_financeiras")
+              .update({ valor: tarifaConfiguradaAtual })
+              .eq("id", tarifaExistente.id)
+              .eq("origem_tipo", "tarifa_mensalidade");
+
+            if (erroAtualizacaoTarifa) throw erroAtualizacaoTarifa;
+          }
+        }
+
         const calculado = calcularCobranca(
           valorBase,
           registro.data_vencimento || null,
           String(dataPagamento),
-          valorTarifa(tarifas || [], tipoPagamentoOriginal, contaTarifa),
+          tarifaParaCalculo,
           regraCobranca
         );
 
@@ -1619,7 +1637,7 @@ export async function POST(request: Request) {
         }
 
         let tarifaCriadaId: string | null = null;
-        if (calculado.tarifa_pagamento > 0) {
+        if (calculado.tarifa_pagamento > 0 && !tarifaExistente) {
           const { data: tarifaCriada, error: erroTarifa } = await db
             .from("movimentacoes_financeiras")
             .insert({
