@@ -944,17 +944,6 @@ export default function RelatoriosPage() {
 
             <section className="mb-6 sombra-impressao rounded-2xl border border-[#dfe7e2] bg-white shadow-sm">
               <div className="border-b border-[#e3ebe6] p-5">
-                <div className="flex flex-col justify-between gap-3 md:flex-row md:items-center">
-                  <div><h2 className="text-lg font-extrabold text-[#003d2b]">Controle de mensalidades</h2><p className="mt-1 text-sm text-gray-500">Cobranças por vencimento/competência. Estes valores são informativos e não são somados novamente às entradas do livro financeiro.</p></div>
-                  <div className="flex flex-wrap gap-2 text-xs font-bold"><span className="rounded-full bg-blue-50 px-3 py-2 text-blue-700">{mensalidadesPeriodo.filter((m) => !mensalidadeIsenta(m)).length} cobrança(s)</span><span className="rounded-full bg-green-50 px-3 py-2 text-green-700">Pagas: {moeda(totalMensalidadesPagas)}</span><span className="rounded-full bg-yellow-50 px-3 py-2 text-yellow-800">Em aberto: {moeda(totalMensalidadesEmAberto)}</span><span className="rounded-full bg-red-50 px-3 py-2 text-red-700">Vencidas: {moeda(totalMensalidadesVencidas)}</span><span className="rounded-full bg-gray-100 px-3 py-2 text-gray-700">Total lançado: {moeda(totalMensalidadesLancadas)}</span></div>
-                </div>
-              </div>
-              <div className="relatorio-tabela overflow-x-auto"><table className="w-full min-w-[900px]"><thead className="bg-[#e8f3ee]"><tr className="text-left text-xs font-bold uppercase tracking-wide text-gray-500"><th className="px-5 py-3">Competência</th><th className="px-5 py-3">Vencimento</th><th className="px-5 py-3">Valor</th><th className="px-5 py-3">Situação</th><th className="px-5 py-3">Pagamento</th><th className="px-5 py-3">Recibo</th></tr></thead>
-                <tbody className="divide-y divide-[#e6ede9]">{mensalidadesPeriodo.length === 0 ? <tr><td colSpan={6} className="px-5 py-10 text-center text-gray-500">Nenhuma mensalidade encontrada para o período.</td></tr> : mensalidadesPeriodo.map((m) => <tr key={m.id}><td className="px-5 py-4 text-sm font-semibold">{competenciaBR(m.competencia)}</td><td className="px-5 py-4 text-sm">{dataBR(m.data_vencimento)}</td><td className="px-5 py-4 text-sm font-bold">{moeda(valorMensalidade(m))}</td><td className="px-5 py-4 text-sm">{m.situacao || "—"}</td><td className="px-5 py-4 text-sm">{m.data_pagamento ? `${dataBR(m.data_pagamento)}${m.tipo_pagamento ? ` · ${m.tipo_pagamento}` : ""}` : "—"}</td><td className="px-5 py-4 text-sm">{m.numero_recibo || "—"}</td></tr>)}</tbody></table></div>
-            </section>
-
-            <section className="mb-6 sombra-impressao rounded-2xl border border-[#dfe7e2] bg-white shadow-sm">
-              <div className="border-b border-[#e3ebe6] p-5">
                 <h2 className="text-lg font-extrabold text-[#003d2b]">
                   Livro financeiro do período
                 </h2>
