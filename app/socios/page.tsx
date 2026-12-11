@@ -716,7 +716,13 @@ export default function Home() {
 
     let cadastroPrincipalSalvo = false;
     try {
-      if (matriculaDigitada) {
+      // Em edição, a matrícula já pertence ao próprio cadastro. Só validamos
+      // duplicidade quando a matrícula foi realmente alterada ou quando é um
+      // novo cadastro; mudar exame médico, contato ou endereço não deve bloquear.
+      const matriculaNormalizadaAtual = String(socioEditando?.matricula ?? "").trim().toUpperCase();
+      const matriculaFoiAlterada = !socioEditando || matriculaDigitada !== matriculaNormalizadaAtual;
+
+      if (matriculaDigitada && matriculaFoiAlterada) {
         let consultaMatricula = supabase
           .from("socios")
           .select("id")
@@ -733,7 +739,8 @@ export default function Home() {
           return;
         }
 
-        // Matrículas de dependentes legados também ocupam a sequência familiar.
+        // Matrículas legadas também ocupam a sequência ao cadastrar ou trocar
+        // efetivamente a matrícula de um dependente.
         if (form.responsavel_id) {
           const { data: dependenteExistente, error: erroDependenteExistente } = await supabase
             .from("dependentes")
