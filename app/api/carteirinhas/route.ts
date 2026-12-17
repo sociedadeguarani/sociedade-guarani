@@ -115,31 +115,39 @@ async function carregarPolitica(supabase: ReturnType<typeof getServiceClient>): 
 }
 
 function statusPorMensalidades(mensalidades: MensalidadeCarteirinha[], hoje: string) {
+  const porPessoaECompetencia = new Map<string, MensalidadeCarteirinha[]>();
+
+  // Uma competência só fica em atraso se nenhum lançamento da competência
+  // estiver quitado. Isso evita contar novembro novamente quando há registros
+  // duplicados/legados e um deles já foi pago.
+  for (const mensalidade of mensalidades) {
+    const id = String(mensalidade.socio_id || "");
+    const competencia = String(mensalidade.competencia || mensalidade.data_vencimento || "").slice(0, 7);
+    if (!id || !/^\d{4}-\d{2}$/.test(competencia)) continue;
+    const chave = `${id}:${competencia}`;
+    const lista = porPessoaECompetencia.get(chave) || [];
+    lista.push(mensalidade);
+    porPessoaECompetencia.set(chave, lista);
+  }
+
   const mapa = new Map<string, { competencias: Set<string>; dias: number; valor: number }>();
+  for (const [chave, itens] of porPessoaECompetencia) {
+    if (itens.some((item) => isPago(item.situacao))) continue;
+    const competencia = chave.slice(chave.indexOf(":") + 1);
+    const vencimentoInformado = String(itens.find((item) => item.data_vencimento)?.data_vencimento || "").slice(0, 10);
+    const vencimento = vencimentoInformado || (competencia < hoje.slice(0, 7) ? `${competencia}-01` : "");
+    if (!vencimento || vencimento >= hoje) continue;
 
-  for (const m of mensalidades) {
-    const id = String(m.socio_id || "");
-    const competenciaInformada = String(m.competencia || "").slice(0, 7);
-    const vencimentoInformado = String(m.data_vencimento || "").slice(0, 10);
-    const vencimento = vencimentoInformado || (/^\d{4}-\d{2}$/.test(competenciaInformada) && competenciaInformada < hoje.slice(0, 7) ? `${competenciaInformada}-01` : "");
-    if (!id || !vencimento || vencimento >= hoje || isPago(m.situacao)) continue;
-
-    const referencia = String(m.competencia || vencimento).slice(0, 7);
-    if (!/^\d{4}-\d{2}$/.test(referencia)) continue;
-
+    const id = chave.slice(0, chave.indexOf(":"));
     const atual = mapa.get(id) || { competencias: new Set<string>(), dias: 0, valor: 0 };
-    atual.competencias.add(referencia);
-    atual.valor += Number(m.valor || 0);
+    atual.competencias.add(competencia);
+    atual.valor += Math.max(0, ...itens.map((item) => Number(item.valor || 0)));
 
     const venc = new Date(`${vencimento}T00:00:00`);
     const h = new Date(`${hoje}T00:00:00`);
     if (!Number.isNaN(venc.getTime())) {
-      atual.dias = Math.max(
-        atual.dias,
-        Math.max(0, Math.floor((h.getTime() - venc.getTime()) / 86400000))
-      );
+      atual.dias = Math.max(atual.dias, Math.max(0, Math.floor((h.getTime() - venc.getTime()) / 86400000)));
     }
-
     mapa.set(id, atual);
   }
 
@@ -149,7 +157,6 @@ function statusPorMensalidades(mensalidades: MensalidadeCarteirinha[], hoje: str
     valor: item.valor,
   }]));
 }
-
 function statusFinanceiro(quantidade: number, dias: number, politica: PoliticaInadimplencia, temHistorico = true) {
   // Sem cobranças geradas não é possível concluir que a pessoa está em dia.
   const financeiro_status = temHistorico
