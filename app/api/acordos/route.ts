@@ -7,6 +7,7 @@ const FORMAS = new Set(["pix", "cheque", "debito_em_conta", "boleto", "dinheiro"
 const FORMAS_ENTRADA = new Set(["pix", "cheque", "debito_em_conta", "dinheiro"]);
 const hojeBrasil = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
 const erro = (message: string, status = 400) => NextResponse.json({ error: message }, { status });
+const dataValida = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
 
 type ParcelaInput = { valor: number; data_vencimento: string };
 type OutraDividaInput = { descricao: string; valor: number; data_vencimento?: string | null };
@@ -74,8 +75,8 @@ export async function POST(request: Request) {
     const formaParcelas = String(body.forma_parcelas || "boleto");
     const contaParcelas = String(body.conta_parcelas_id || "");
     const dataEntrada = String(body.data_entrada || hojeBrasil());
-    const dataValida = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
-    if (outrasDividas.some(d => !d.data_vencimento || !dataValida(String(d.data_vencimento)))) return erro("Informe um vencimento válido para cada outra dívida.");\n    if (!socioId || (ids.length === 0 && competenciasFuturas.length === 0 && outrasDividas.length === 0) || !Number.isFinite(total) || total <= 0 || !Number.isFinite(entrada) || !Number.isInteger(entrada) || entrada < 0 || entrada > total) return erro("Informe o sócio, as dívidas e os valores válidos.");
+    if (outrasDividas.some(d => !d.data_vencimento || !dataValida(String(d.data_vencimento)))) return erro("Informe um vencimento válido para cada outra dívida.");
+    if (!socioId || (ids.length === 0 && competenciasFuturas.length === 0 && outrasDividas.length === 0) || !Number.isFinite(total) || total <= 0 || !Number.isFinite(entrada) || !Number.isInteger(entrada) || entrada < 0 || entrada > total) return erro("Informe o sócio, as dívidas e os valores válidos.");
     if (Math.abs(parcelas.reduce((s, p) => s + Number(p.valor || 0), 0) - (total - entrada)) > 0.01 || parcelas.some(p => !Number.isFinite(Number(p.valor)) || Number(p.valor) <= 0 || !dataValida(String(p.data_vencimento)))) return erro("As parcelas devem somar o saldo do acordo e ter vencimentos válidos.");
     if (parcelas.some(p => String(p.data_vencimento) < hojeBrasil())) return erro("Não é permitido cadastrar parcelas com vencimento anterior a hoje. Informe hoje ou uma data futura.");
     if (competenciasFuturas.some((c) => String(c.competencia) !== "2026-12-01" || !Number.isFinite(Number(c.valor)) || Number(c.valor) <= 0 || !dataValida(String(c.data_vencimento)))) return erro("A competência futura deve ser dezembro/2026, com valor e vencimento válidos.");
@@ -220,7 +221,6 @@ export async function PATCH(request: Request) {
       const observacoes = String(body.observacoes || "").trim() || null;
       const outrasDividas = Array.isArray(body.outras_dividas) ? (body.outras_dividas as OutraDividaInput[]).filter(d => String(d.descricao || "").trim() && Number(d.valor) > 0) : [];
       if (outrasDividas.some(d => !Number.isFinite(Number(d.valor)) || Number(d.valor) <= 0 || !d.data_vencimento || !dataValida(String(d.data_vencimento)))) return erro("Confira os valores e os vencimentos das outras dívidas.");
-      const dataValida = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
       if (!acordoId || !Number.isFinite(total) || total <= 0 || !Number.isFinite(entrada) || !Number.isInteger(entrada) || entrada < 0 ||
           parcelas.some(p => !Number.isFinite(Number(p.valor)) || Number(p.valor) <= 0 || !dataValida(String(p.data_vencimento)) || String(p.data_vencimento) < hojeBrasil()) ||
           !FORMAS.has(formaParcelas) || (parcelas.length > 0 && !contaParcelas)) return erro("Confira o total, a entrada, as parcelas e a conta de destino. O vencimento de cada parcela deve ser hoje ou uma data futura.");
