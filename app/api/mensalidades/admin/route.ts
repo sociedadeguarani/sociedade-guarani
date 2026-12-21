@@ -7,6 +7,7 @@ import {
 import { socioElegivelParaMensalidade, type CadastroMensalidade } from "@/lib/regrasMensalidade";
 import { competenciaPermitidaPelaAssociacao, dataAssociacaoPelaPrimeiraMensalidadePaga, mensalidadeRegistroAnteriorAAssociacao } from "@/lib/competenciaAssociacao";
 import { carregarMapaPrimeiraCompetenciaPaga } from "@/lib/primeiraCompetenciaPaga";
+import { hojeBrasil, mesAtualBrasil } from "@/lib/dataBrasil";
 
 export const dynamic = "force-dynamic";
 
@@ -215,7 +216,7 @@ function competenciaAtualSaoPaulo() {
   }).formatToParts(new Date());
   const ano = partes.find((parte) => parte.type === "year")?.value;
   const mes = partes.find((parte) => parte.type === "month")?.value;
-  return ano && mes ? `${ano}-${mes}` : new Date().toISOString().slice(0, 7);
+  return ano && mes ? `${ano}-${mes}` : mesAtualBrasil();
 }
 
 function atualizarSituacaoAtraso(mensalidade: MensalidadeRow) {
@@ -1176,17 +1177,28 @@ export async function POST(request: Request) {
 
       // Inserção mantém lotes de 50 para respeitar limites de payload/timeout.
       const TAMANHO_LOTE = 50;
+      let repetidasIgnoradas = 0;
       for (let inicio = 0; inicio < novos.length; inicio += TAMANHO_LOTE) {
         const lote = novos.slice(inicio, inicio + TAMANHO_LOTE);
         const { error: erroInsert } = await db.from("mensalidades").insert(lote);
         if (erroInsert) {
-          throw new Error(
-            `Erro ao gerar o lote ${Math.floor(inicio / TAMANHO_LOTE) + 1}: ${erroInsert.message}`
-          );
+          // 23505 = índice único mensalidade_unica_por_socio_mes: outra geração
+          // simultânea já criou alguns registros. Insere um a um, pulando só os repetidos.
+          if (erroInsert.code !== "23505") {
+            throw new Error(
+              `Erro ao gerar o lote ${Math.floor(inicio / TAMANHO_LOTE) + 1}: ${erroInsert.message}`
+            );
+          }
+          for (const item of lote) {
+            const { error: erroItem } = await db.from("mensalidades").insert(item);
+            if (!erroItem) continue;
+            if (erroItem.code === "23505") { repetidasIgnoradas += 1; continue; }
+            throw new Error(`Erro ao gerar a mensalidade: ${erroItem.message}`);
+          }
         }
       }
 
-      const criadas = novos.length;
+      const criadas = novos.length - repetidasIgnoradas;
       const competenciasTexto = competencias.map((competencia) => `${competencia.slice(5, 7)}/${competencia.slice(0, 4)}`);
       return NextResponse.json({
         ok: true,
@@ -1219,7 +1231,7 @@ export async function POST(request: Request) {
 
       const dataPagamento =
         body.data_pagamento ||
-        new Date().toISOString().slice(0, 10);
+        hojeBrasil();
       const tipoPagamento = String(body.tipo_pagamento || "").trim() || null;
       const comprovanteUrl =
         body.comprovante_url === undefined
@@ -1843,7 +1855,7 @@ export async function POST(request: Request) {
             categoria: "Estorno de Mensalidade",
             descricao: `Estorno de mensalidade ${String(mensalidade.competencia || "").slice(0, 7)}`,
             valor: Number(movimento.valor || mensalidade.total_cobrado || mensalidade.valor || 0),
-            data_movimentacao: new Date().toISOString().slice(0, 10),
+            data_movimentacao: hojeBrasil(),
             forma_pagamento: mensalidade.tipo_pagamento || null,
             origem_tipo: "estorno_mensalidade",
             origem_id: id,
@@ -2527,7 +2539,7 @@ export async function POST(request: Request) {
       const valor = Number(body.valor || 0);
       const vigenciaInicio = String(
         body.vigencia_inicio ||
-          new Date().toISOString().slice(0, 10)
+          hojeBrasil()
       );
 
       if (!tipoSocio || !nome) {

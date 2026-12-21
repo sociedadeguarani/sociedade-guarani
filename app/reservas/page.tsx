@@ -24,6 +24,7 @@ import type {
   TipoPessoa,
 } from "./types";
 import { dataBR, HORARIOS, moeda, normalizarEspaco } from "./utils";
+import { hojeBrasil } from "@/lib/dataBrasil";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -266,7 +267,7 @@ export default function ReservasPage() {
       setDependentes(Array.from(porId.values()));
       const temporadasPayload = await temporadasResponse.json().catch(() => ({}));
       if (!temporadasResponse.ok) throw new Error(temporadasPayload?.error || "Não foi possível carregar participantes de Temporada.");
-      const hoje = new Date().toISOString().slice(0, 10);
+      const hoje = hojeBrasil();
       const participantesTemporadaAtivos = (Array.isArray(temporadasPayload?.temporadas) ? temporadasPayload.temporadas : [])
         .filter((t: Record<string, unknown>) => String(t.situacao || "").toLowerCase() === "ativa" && Boolean(t.codigo) && String(t.inicio || "").slice(0, 10) <= hoje && String(t.fim || "").slice(0, 10) >= hoje)
         .flatMap((t: Record<string, unknown>) => (Array.isArray(t.participantes) ? t.participantes : [])
@@ -365,7 +366,7 @@ export default function ReservasPage() {
   }, [reservas, espacos, busca, filtroStatus, filtroData]);
 
   const estatisticas = useMemo(() => {
-    const hoje = new Date().toISOString().slice(0, 10);
+    const hoje = hojeBrasil();
     return reservas.reduce(
       (acc, r) => {
         if (r.status === "confirmada") acc.confirmadas += 1;
@@ -417,7 +418,7 @@ export default function ReservasPage() {
       });
       if (sobreposicao) return alert("Este espaço já possui uma reserva que se sobrepõe ao horário escolhido.");
     }
-    if (data < new Date().toISOString().slice(0, 10)) return alert("A data da reserva não pode ser anterior a hoje.");
+    if (data < hojeBrasil()) return alert("A data da reserva não pode ser anterior a hoje.");
     setEtapa("confirmacao");
   }
 
@@ -925,7 +926,7 @@ export default function ReservasPage() {
                   <aside className="h-fit rounded-2xl border bg-white p-5 shadow-sm lg:sticky lg:top-6">
                     <h2 className="text-xl font-extrabold text-[#005a3c]">4. Data e horário</h2>
                     {tipoPessoa === "nao_socio" && bloqueadoNaoSocio && <div className="mt-4 rounded-xl bg-red-50 p-4 text-sm font-bold text-red-700">🔒 Este espaço está bloqueado para não sócios.</div>}
-                    <label className="mt-4 block"><span className="text-xs font-bold uppercase text-gray-500">Data</span><input type="date" value={data} min={new Date().toISOString().slice(0, 10)} onChange={(e) => setData(e.target.value)} className="mt-1 w-full rounded-xl border px-3 py-3" /></label>
+                    <label className="mt-4 block"><span className="text-xs font-bold uppercase text-gray-500">Data</span><input type="date" value={data} min={hojeBrasil()} onChange={(e) => setData(e.target.value)} className="mt-1 w-full rounded-xl border px-3 py-3" /></label>
                     {espaco?.cobranca === "hora" && <label className="mt-4 block"><span className="text-xs font-bold uppercase text-gray-500">Horário</span><select value={horario} onChange={(e) => setHorario(e.target.value)} className="mt-1 w-full rounded-xl border bg-white px-3 py-3">{HORARIOS.map((h) => <option key={h} value={h} disabled={ocupados.includes(h) && !editandoReservaId}>{h}{ocupados.includes(h) && !editandoReservaId ? " — ocupado" : ""}</option>)}</select></label>}
                     <label className="mt-4 block"><span className="text-xs font-bold uppercase text-gray-500">Motivo da locação / evento *</span><input value={motivoLocacao} onChange={(e) => setMotivoLocacao(e.target.value)} maxLength={200} required placeholder="Ex.: festa de aniversário, jantar, baile, reunião" className="mt-1 w-full rounded-xl border px-3 py-3 outline-none focus:border-[#005a3c]" /><span className="mt-1 block text-xs text-gray-500">Informe a finalidade do aluguel para aparecer nos relatórios.</span></label>
                     <div className={`mt-4 rounded-xl p-4 ${tipoPessoa === "socio" ? "bg-[#e8f3ee]" : "bg-[#fff8df]"}`}><div className="text-xs text-gray-500">Tipo</div><b>{tipoPessoa === "socio" ? "Sócio" : "Não sócio"}</b>{tipoPessoa === "socio" && matriculaResponsavel && <div className="mt-2 text-sm"><span className="text-gray-500">Matrícula:</span> <b>{matriculaResponsavel}</b></div>}<div className="mt-3 flex justify-between text-sm"><span>Espaço</span><b>{espaco?.nome || "—"}</b></div><div className="flex justify-between text-sm"><span>Data</span><b>{dataBR(data)}</b></div><div className="flex justify-between text-sm"><span>{espaco?.cobranca === "diaria" ? "Período" : "Horário"}</span><b>{periodoReserva(espaco?.cobranca, horario)}</b></div><div className="mt-2 flex justify-between gap-3 text-sm"><span>Motivo</span><b className="max-w-[65%] text-right">{motivoLocacao || "—"}</b></div><div className="mt-3 flex justify-between border-t pt-3 text-lg"><span>Total</span><b className="text-[#005a3c]">{moeda(valor)}</b></div></div>

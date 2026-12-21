@@ -8,6 +8,7 @@ import { QRCodeSVG } from "qrcode.react";
 import MenuLateralPadrao from "../components/MenuLateralPadrao";
 import CabecalhoPadrao from "../components/CabecalhoPadrao";
 import { normalizarPoliticaInadimplencia, POLITICA_INADIMPLENCIA_PADRAO, type PoliticaInadimplencia } from "@/lib/politicaInadimplencia";
+import { hojeBrasil } from "@/lib/dataBrasil";
 
 type Dependente = {
   id: string;
@@ -226,7 +227,7 @@ export default function CarteirinhasPage(): JSX.Element {
     const ativo = String(s.situacao || "").toLowerCase() !== "inativo";
     if (filtroStatus === "ativos") return ativo;
     if (filtroStatus === "inativos") return !ativo;
-    if (filtroStatus === "exame_vencido") return Boolean(s.exame_medico_validade) && new Date(`${String(s.exame_medico_validade).slice(0,10)}T00:00:00`) < new Date(new Date().toISOString().slice(0,10) + "T00:00:00");
+    if (filtroStatus === "exame_vencido") return Boolean(s.exame_medico_validade) && new Date(`${String(s.exame_medico_validade).slice(0,10)}T00:00:00`) < new Date(hojeBrasil() + "T00:00:00");
     return true;
   }), [socios, buscaNormalizada, buscaCpf, filtroStatus]);
 

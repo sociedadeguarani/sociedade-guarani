@@ -3,6 +3,7 @@ import { exigirAdministrador, getServiceClient, usuarioAutenticado } from "@/lib
 import { mensalidadeRegistroAnteriorAAssociacao } from "@/lib/competenciaAssociacao";
 import { carregarMapaPrimeiraCompetenciaPaga } from "@/lib/primeiraCompetenciaPaga";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { hojeBrasil } from "@/lib/dataBrasil";
 
 export const dynamic = "force-dynamic";
 
@@ -492,7 +493,7 @@ export async function PATCH(request: Request) {
         categoria: tipo === "mensalidade" ? "Mensalidade" : tipo === "convite" ? "Convite" : "Reserva",
         descricao,
         valor,
-        data_movimentacao: new Date().toISOString().slice(0, 10),
+        data_movimentacao: hojeBrasil(),
         forma_pagamento: "pix",
         origem_tipo: movimentoOrigemTipo,
         origem_id: movimentoOrigemId,

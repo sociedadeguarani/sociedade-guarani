@@ -8,6 +8,7 @@ import CabecalhoPadrao from "../components/CabecalhoPadrao";
 import RegistrarPagamentoMensalidade from "./components/RegistrarPagamentoMensalidade";
 import { socioElegivelParaMensalidade } from "@/lib/regrasMensalidade";
 import { mensalidadeAnteriorAAssociacao, mensalidadeRegistroAnteriorAAssociacao } from "@/lib/competenciaAssociacao";
+import { hojeBrasil, mesAtualBrasil } from "@/lib/dataBrasil";
 
 // Captura o instante de referência fora da renderização para que os cálculos
 // de status não dependam de uma função impura chamada a cada render.
@@ -206,7 +207,7 @@ function competenciaAtualSaoPaulo() {
   }).formatToParts(new Date());
   const ano = partes.find((parte) => parte.type === "year")?.value;
   const mes = partes.find((parte) => parte.type === "month")?.value;
-  return ano && mes ? `${ano}-${mes}` : new Date().toISOString().slice(0, 7);
+  return ano && mes ? `${ano}-${mes}` : mesAtualBrasil();
 }
 
 const COMPETENCIA_ATUAL = competenciaAtualSaoPaulo();
@@ -543,7 +544,7 @@ export default function Page() {
         body: JSON.stringify({
           acao: "baixar",
           ids: registros.map((item) => item.id),
-          data_pagamento: new Date().toISOString().slice(0, 10),
+          data_pagamento: hojeBrasil(),
           conta_recebimento_id: contaDestino,
         }),
       });
@@ -598,7 +599,7 @@ export default function Page() {
         ? {
             acao: "baixar",
             ids: [registro.id],
-            data_pagamento: new Date().toISOString().slice(0, 10),
+            data_pagamento: hojeBrasil(),
           }
         : acao === "marcar_sem_saldo"
           ? {
@@ -1111,7 +1112,7 @@ export default function Page() {
       await post({
         acao: "baixar",
         ids: selecionadasBaixa.map((item) => item.id),
-        data_pagamento: new Date().toISOString().slice(0, 10),
+        data_pagamento: hojeBrasil(),
         ...(contaRecebimentoSelecionada ? { conta_recebimento_id: contaRecebimentoSelecionada } : {}),
       });
       setTipoBaixaSelecionada("pago");

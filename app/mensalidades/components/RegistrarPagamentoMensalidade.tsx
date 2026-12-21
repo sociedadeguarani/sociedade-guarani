@@ -3,6 +3,7 @@
 import { ChangeEvent, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { X } from "lucide-react";
+import { hojeBrasil } from "@/lib/dataBrasil";
 
 type Conta = {
   id: string;
@@ -92,7 +93,7 @@ export default function RegistrarPagamentoMensalidade({
       : ""
   );
   const [dataPagamento, setDataPagamento] = useState(
-    new Date().toISOString().slice(0, 10)
+    hojeBrasil()
   );
   const [observacoes, setObservacoes] = useState("");
   const [arquivo, setArquivo] = useState<File | null>(null);

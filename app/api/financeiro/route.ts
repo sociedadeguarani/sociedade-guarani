@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getServiceClient, requireRoles } from "@/lib/guaraniAuth";
+import { hojeBrasil } from "@/lib/dataBrasil";
 
 export async function GET(request: Request) {
   const auth = await requireRoles(request, ["administrador"]);
@@ -503,7 +504,7 @@ export async function PATCH(request: Request) {
     if (existenteError) throw existenteError;
     if (existente?.length) return NextResponse.json({ error: "Este lançamento já possui um estorno registrado." }, { status: 409 });
 
-    const agoraData = new Date().toISOString().slice(0, 10);
+    const agoraData = hojeBrasil();
     const agoraInstante = new Date().toISOString();
     const valor = Number(original.valor || 0);
     const motivoEstorno = String(body.motivo || "Não informado").trim().slice(0, 500) || "Não informado";

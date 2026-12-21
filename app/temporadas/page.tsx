@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import MenuLateralPadrao from "../components/MenuLateralPadrao";
+import { hojeBrasil } from "@/lib/dataBrasil";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -85,7 +86,7 @@ type ParcelaForm = {
   data_pagamento: string;
 };
 
-const hoje = new Date().toISOString().slice(0, 10);
+const hoje = hojeBrasil();
 const fimPadrao = `${new Date().getFullYear() + 1}-03-31`;
 
 function moeda(valor: number) {

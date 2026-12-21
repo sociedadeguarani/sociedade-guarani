@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { usuarioAutenticado, exigirAdministrador, getServiceClient } from "@/lib/guaraniAuth";
+import { hojeBrasil } from "@/lib/dataBrasil";
 
 export const dynamic = "force-dynamic";
 
@@ -176,7 +177,7 @@ export async function PATCH(request: Request) {
         categoria: "Evento",
         descricao: `${evento.titulo} - ${venda.codigo || "Venda de ingresso"} - ${venda.id.slice(0, 8)}`,
         valor: Number(venda.valor_total || 0),
-        data_movimentacao: new Date().toISOString().slice(0, 10),
+        data_movimentacao: hojeBrasil(),
         forma_pagamento: venda.forma_pagamento || "pix",
         origem_tipo: "evento_venda",
         origem_id: venda.id,

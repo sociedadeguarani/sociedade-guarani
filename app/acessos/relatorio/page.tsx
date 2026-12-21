@@ -7,6 +7,7 @@ import { CalendarDays, CheckCircle2, Search, ShieldAlert, UserRound } from "luci
 import { supabase } from "@/lib/supabaseClient";
 import MenuLateralPadrao from "../../components/MenuLateralPadrao";
 import CabecalhoPadrao from "../../components/CabecalhoPadrao";
+import { hojeBrasil } from "@/lib/dataBrasil";
 
 type Acesso = {
   id: string;
@@ -68,7 +69,7 @@ function origemDoAcesso(a: Acesso) {
 }
 
 function hojeISO() {
-  return new Date().toISOString().slice(0, 10);
+  return hojeBrasil();
 }
 
 export default function RelatorioAcessosPage() {

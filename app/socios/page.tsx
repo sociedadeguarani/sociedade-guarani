@@ -5,6 +5,7 @@ import Image from "next/image";
 import { createClient } from "@supabase/supabase-js";
 import MenuLateralPadrao from "../components/MenuLateralPadrao";
 import { dependenteTemMensalidade, tipoDependenteComMensalidade, tipoDependenteSemMensalidade } from "@/lib/regrasMensalidade";
+import { hojeBrasil } from "@/lib/dataBrasil";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -486,7 +487,7 @@ export default function Home() {
     setBuscaResponsavel("");
     setForm({
       ...socioInicial,
-      data_associacao: new Date().toISOString().split("T")[0],
+      data_associacao: hojeBrasil(),
     });
     setFotoArquivo(null);
     setAbrirCadastro(true);
@@ -560,7 +561,7 @@ export default function Home() {
       parentesco: "Filho(a)",
       possui_mensalidade: false,
       valor_mensalidade: 0,
-      data_associacao: new Date().toISOString().split("T")[0],
+      data_associacao: hojeBrasil(),
     });
     setFotoArquivo(null);
     setAbrirCadastro(true);

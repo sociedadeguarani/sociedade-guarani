@@ -1,6 +1,7 @@
 /* app/api/temporadas/route.ts */
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { hojeBrasil } from "@/lib/dataBrasil";
 
 export const dynamic = "force-dynamic";
 
@@ -473,8 +474,8 @@ export async function POST(request: NextRequest) {
           situacao: parcelas[0]?.confirmar ? "ativa" : "pendente",
           forma_pagamento: formas.length === 1 ? formas[0] : "misto",
           conta_bancaria_id: body.conta_bancaria_id ? String(body.conta_bancaria_id) : null,
-          data_contratacao: new Date().toISOString().slice(0, 10),
-          data_pagamento: parcelas[0]?.confirmar ? new Date().toISOString().slice(0, 10) : null,
+          data_contratacao: hojeBrasil(),
+          data_pagamento: parcelas[0]?.confirmar ? hojeBrasil() : null,
           observacoes: body.observacoes ? String(body.observacoes) : null,
           created_by: auth.user.id,
         })
@@ -517,7 +518,7 @@ export async function POST(request: NextRequest) {
                   : p.confirmar
                     ? "pago"
                     : "pendente",
-              data_pagamento: p.confirmar ? String(p.data_pagamento || new Date().toISOString().slice(0, 10)) : null,
+              data_pagamento: p.confirmar ? String(p.data_pagamento || hojeBrasil()) : null,
               conta_bancaria_id: p.confirmar ? p.conta_bancaria_id || null : null,
               cheque_numero: null,
               boleto_status:
@@ -770,7 +771,7 @@ export async function POST(request: NextRequest) {
     if (acao === "registrar_pagamento") {
       const temporadaId = String(body.temporada_id || "").trim();
       const parcelaId = String(body.parcela_id || "").trim();
-      const dataPagamento = String(body.data_pagamento || new Date().toISOString().slice(0, 10));
+      const dataPagamento = String(body.data_pagamento || hojeBrasil());
       const formaPagamento = String(body.forma_pagamento || "").trim();
       const contaId = body.conta_bancaria_id ? String(body.conta_bancaria_id) : null;
       const chequeNumero = body.cheque_numero ? String(body.cheque_numero) : null;

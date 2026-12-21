@@ -7,6 +7,7 @@ import MenuLateralPadrao from "../components/MenuLateralPadrao";
 import CabecalhoPadrao from "../components/CabecalhoPadrao";
 import { classificarMesesAtraso, normalizarPoliticaInadimplencia, POLITICA_INADIMPLENCIA_PADRAO, type PoliticaInadimplencia } from "@/lib/politicaInadimplencia";
 import { Campo, Modal, Resumo } from "./components/FinanceiroUI";
+import { hojeBrasil } from "@/lib/dataBrasil";
 
 type PessoaFinanceira = {
   chave: string;
@@ -179,11 +180,11 @@ export default function FinanceiroPage() {
   const [contaAgencia, setContaAgencia] = useState("");
   const [contaNumero, setContaNumero] = useState("");
   const [contaSaldoInicial, setContaSaldoInicial] = useState("0");
-  const [contaDataSaldo, setContaDataSaldo] = useState(new Date().toISOString().slice(0, 10));
+  const [contaDataSaldo, setContaDataSaldo] = useState(hojeBrasil());
   const [contaObservacoes, setContaObservacoes] = useState("");
   const [contaConferindo, setContaConferindo] = useState<ContaBancaria | null>(null);
   const [saldoConferido, setSaldoConferido] = useState("");
-  const [dataConferencia, setDataConferencia] = useState(new Date().toISOString().slice(0, 10));
+  const [dataConferencia, setDataConferencia] = useState(hojeBrasil());
   const [observacaoConferencia, setObservacaoConferencia] = useState("");
   const [salvandoConferencia, setSalvandoConferencia] = useState(false);
   const [contaImplantandoSaldo, setContaImplantandoSaldo] = useState<ContaBancaria | null>(null);
@@ -196,14 +197,14 @@ export default function FinanceiroPage() {
   const [movCategoria, setMovCategoria] = useState("");
   const [movDescricao, setMovDescricao] = useState("");
   const [movValor, setMovValor] = useState("");
-  const [movData, setMovData] = useState(new Date().toISOString().slice(0, 10));
+  const [movData, setMovData] = useState(hojeBrasil());
   const [movForma, setMovForma] = useState("pix");
   const [movObservacoes, setMovObservacoes] = useState("");
   const [movArquivo, setMovArquivo] = useState<File | null>(null);
   const [transOrigem, setTransOrigem] = useState("");
   const [transDestino, setTransDestino] = useState("");
   const [transValor, setTransValor] = useState("");
-  const [transData, setTransData] = useState(new Date().toISOString().slice(0, 10));
+  const [transData, setTransData] = useState(hojeBrasil());
   const [transDescricao, setTransDescricao] = useState("Transferência entre contas");
   const [transObservacoes, setTransObservacoes] = useState("");
 
@@ -222,7 +223,7 @@ export default function FinanceiroPage() {
   const [salvandoMovimento, setSalvandoMovimento] = useState(false);
   const [salvandoTransferencia, setSalvandoTransferencia] = useState(false);
   const [movimentoConferindo, setMovimentoConferindo] = useState<MovimentoFinanceiro | null>(null);
-  const [dataConciliacao, setDataConciliacao] = useState(new Date().toISOString().slice(0, 10));
+  const [dataConciliacao, setDataConciliacao] = useState(hojeBrasil());
   const [observacaoConciliacao, setObservacaoConciliacao] = useState("");
   const [salvandoConciliacao, setSalvandoConciliacao] = useState(false);
   const [idsMovimentosSelecionadosConciliacao, setIdsMovimentosSelecionadosConciliacao] = useState<string[]>([]);
@@ -463,7 +464,7 @@ export default function FinanceiroPage() {
 
   function abrirConcilacao(movimento: MovimentoFinanceiro) {
     setMovimentoConferindo(movimento);
-    setDataConciliacao(new Date().toISOString().slice(0, 10));
+    setDataConciliacao(hojeBrasil());
     setObservacaoConciliacao("");
   }
 
@@ -617,7 +618,7 @@ export default function FinanceiroPage() {
     setMovCategoria(tipo === "entrada" ? "Recebimento" : "Despesa");
     setMovDescricao("");
     setMovValor("");
-    setMovData(new Date().toISOString().slice(0, 10));
+    setMovData(hojeBrasil());
     setMovForma("pix");
     setMovObservacoes("");
     setMovArquivo(null);
@@ -628,7 +629,7 @@ export default function FinanceiroPage() {
     setTransOrigem(contasBancarias[0]?.id || "");
     setTransDestino(contasBancarias[1]?.id || "");
     setTransValor("");
-    setTransData(new Date().toISOString().slice(0, 10));
+    setTransData(hojeBrasil());
     setTransDescricao("Transferência entre contas");
     setTransObservacoes("");
     setMostrarTransferenciaModal(true);
@@ -670,8 +671,8 @@ export default function FinanceiroPage() {
     }
   }
 
-  function abrirNovaConta() { setContaEditando(null); setContaNome(""); setContaBanco(""); setContaAgencia(""); setContaNumero(""); setContaSaldoInicial("0"); setContaDataSaldo(new Date().toISOString().slice(0,10)); setContaObservacoes(""); setMostrarContaModal(true); }
-  function editarConta(c: ContaBancaria) { setContaEditando(c); setContaNome(c.nome); setContaBanco(c.banco || ""); setContaAgencia(c.agencia || ""); setContaNumero(c.conta || ""); setContaSaldoInicial(String(c.saldo_inicial || 0)); setContaDataSaldo(c.data_saldo_inicial || new Date().toISOString().slice(0,10)); setContaObservacoes(c.observacoes || ""); setMostrarContaModal(true); }
+  function abrirNovaConta() { setContaEditando(null); setContaNome(""); setContaBanco(""); setContaAgencia(""); setContaNumero(""); setContaSaldoInicial("0"); setContaDataSaldo(hojeBrasil()); setContaObservacoes(""); setMostrarContaModal(true); }
+  function editarConta(c: ContaBancaria) { setContaEditando(c); setContaNome(c.nome); setContaBanco(c.banco || ""); setContaAgencia(c.agencia || ""); setContaNumero(c.conta || ""); setContaSaldoInicial(String(c.saldo_inicial || 0)); setContaDataSaldo(c.data_saldo_inicial || hojeBrasil()); setContaObservacoes(c.observacoes || ""); setMostrarContaModal(true); }
 
   function abrirImplantacaoSaldo(c: ContaBancaria) {
     setContaImplantandoSaldo(c);
@@ -714,7 +715,7 @@ export default function FinanceiroPage() {
   function abrirConferenciaSaldo(c: ContaBancaria) {
     setContaConferindo(c);
     setSaldoConferido(saldoConta(c).toFixed(2));
-    setDataConferencia(new Date().toISOString().slice(0, 10));
+    setDataConferencia(hojeBrasil());
     setObservacaoConferencia("Conferência do saldo bancário");
   }
 
@@ -1280,7 +1281,7 @@ export default function FinanceiroPage() {
                         type="button"
                         disabled={movimentosSelecionadosParaConciliar.length === 0}
                         onClick={() => {
-                          setDataConciliacao(new Date().toISOString().slice(0, 10));
+                          setDataConciliacao(hojeBrasil());
                           setObservacaoConciliacao("");
                           setMostrarConciliacaoEmLote(true);
                         }}
