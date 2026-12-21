@@ -9,7 +9,7 @@ const hojeBrasil = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/S
 const erro = (message: string, status = 400) => NextResponse.json({ error: message }, { status });
 
 type ParcelaInput = { valor: number; data_vencimento: string };
-type OutraDividaInput = { descricao: string; valor: number };
+type OutraDividaInput = { descricao: string; valor: number; data_vencimento?: string | null };
 type CompetenciaFuturaInput = { competencia: string; valor: number; data_vencimento: string };
 
 export async function GET(request: Request) {
@@ -75,7 +75,7 @@ export async function POST(request: Request) {
     const contaParcelas = String(body.conta_parcelas_id || "");
     const dataEntrada = String(body.data_entrada || hojeBrasil());
     const dataValida = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
-    if (!socioId || (ids.length === 0 && competenciasFuturas.length === 0 && outrasDividas.length === 0) || !Number.isFinite(total) || total <= 0 || !Number.isFinite(entrada) || !Number.isInteger(entrada) || entrada < 0 || entrada > total) return erro("Informe o sócio, as dívidas e os valores válidos.");
+    if (outrasDividas.some(d => !d.data_vencimento || !dataValida(String(d.data_vencimento)))) return erro("Informe um vencimento válido para cada outra dívida.");\n    if (!socioId || (ids.length === 0 && competenciasFuturas.length === 0 && outrasDividas.length === 0) || !Number.isFinite(total) || total <= 0 || !Number.isFinite(entrada) || !Number.isInteger(entrada) || entrada < 0 || entrada > total) return erro("Informe o sócio, as dívidas e os valores válidos.");
     if (Math.abs(parcelas.reduce((s, p) => s + Number(p.valor || 0), 0) - (total - entrada)) > 0.01 || parcelas.some(p => !Number.isFinite(Number(p.valor)) || Number(p.valor) <= 0 || !dataValida(String(p.data_vencimento)))) return erro("As parcelas devem somar o saldo do acordo e ter vencimentos válidos.");
     if (parcelas.some(p => String(p.data_vencimento) < hojeBrasil())) return erro("Não é permitido cadastrar parcelas com vencimento anterior a hoje. Informe hoje ou uma data futura.");
     if (competenciasFuturas.some((c) => String(c.competencia) !== "2026-12-01" || !Number.isFinite(Number(c.valor)) || Number(c.valor) <= 0 || !dataValida(String(c.data_vencimento)))) return erro("A competência futura deve ser dezembro/2026, com valor e vencimento válidos.");
@@ -132,7 +132,7 @@ export async function POST(request: Request) {
         if (competenciaErr) throw competenciaErr;
       }
       if (outrasDividas.length) {
-        const { error: outrasErr } = await db.from("acordos_mensalidades_outros_itens").insert(outrasDividas.map(d => ({ acordo_id: acordo.id, descricao: String(d.descricao).trim(), valor: Number(d.valor) })));
+        const { error: outrasErr } = await db.from("acordos_mensalidades_outros_itens").insert(outrasDividas.map(d => ({ acordo_id: acordo.id, descricao: String(d.descricao).trim(), valor: Number(d.valor), data_vencimento: String(d.data_vencimento) })));
         if (outrasErr) throw outrasErr;
       }
       const parcelasParaCriar = parcelas.map((p, i) => ({
@@ -219,7 +219,7 @@ export async function PATCH(request: Request) {
       const dataEntrada = String(body.data_entrada || hojeBrasil());
       const observacoes = String(body.observacoes || "").trim() || null;
       const outrasDividas = Array.isArray(body.outras_dividas) ? (body.outras_dividas as OutraDividaInput[]).filter(d => String(d.descricao || "").trim() && Number(d.valor) > 0) : [];
-      if (outrasDividas.some(d => !Number.isFinite(Number(d.valor)) || Number(d.valor) <= 0)) return erro("Confira os valores das outras dívidas.");
+      if (outrasDividas.some(d => !Number.isFinite(Number(d.valor)) || Number(d.valor) <= 0 || !d.data_vencimento || !dataValida(String(d.data_vencimento)))) return erro("Confira os valores e os vencimentos das outras dívidas.");
       const dataValida = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
       if (!acordoId || !Number.isFinite(total) || total <= 0 || !Number.isFinite(entrada) || !Number.isInteger(entrada) || entrada < 0 ||
           parcelas.some(p => !Number.isFinite(Number(p.valor)) || Number(p.valor) <= 0 || !dataValida(String(p.data_vencimento)) || String(p.data_vencimento) < hojeBrasil()) ||
@@ -310,7 +310,7 @@ export async function PATCH(request: Request) {
         if (removeOutrasErr) throw removeOutrasErr;
         outrasDividasAtualizadas = true;
         if (outrasDividas.length) {
-          const { error: insereOutrasErr } = await db.from("acordos_mensalidades_outros_itens").insert(outrasDividas.map(d => ({ acordo_id: acordoId, descricao: String(d.descricao).trim(), valor: Number(d.valor) })));
+          const { error: insereOutrasErr } = await db.from("acordos_mensalidades_outros_itens").insert(outrasDividas.map(d => ({ acordo_id: acordoId, descricao: String(d.descricao).trim(), valor: Number(d.valor), data_vencimento: String(d.data_vencimento) })));
           if (insereOutrasErr) throw insereOutrasErr;
         }
         const { error: atualizaAcordoErr } = await db.from("acordos_mensalidades")
@@ -326,7 +326,7 @@ export async function PATCH(request: Request) {
       } catch (e) {
         if (outrasDividasAtualizadas) {
           await db.from("acordos_mensalidades_outros_itens").delete().eq("acordo_id", acordoId);
-          if ((outrasDividasAtuais || []).length) await db.from("acordos_mensalidades_outros_itens").insert((outrasDividasAtuais || []).map(d => ({ acordo_id: acordoId, descricao: d.descricao, valor: d.valor })));
+          if ((outrasDividasAtuais || []).length) await db.from("acordos_mensalidades_outros_itens").insert((outrasDividasAtuais || []).map(d => ({ acordo_id: acordoId, descricao: d.descricao, valor: d.valor, data_vencimento: d.data_vencimento })));
         }
         if (novasParcelasIds.length) await db.from("acordos_mensalidades_parcelas").delete().in("id", novasParcelasIds);
         await db.from("acordos_mensalidades").update({
