@@ -584,7 +584,7 @@ export async function GET(request: Request) {
 
     const [vinculosAcordoResult, acordosAtivosResult] = await Promise.all([
       db.from("acordos_mensalidades_itens").select("mensalidade_id,acordo_id").eq("ativo", true),
-      db.from("acordos_mensalidades").select("id").in("situacao", ["ativo", "concluido"]),
+      db.from("acordos_mensalidades").select("id").eq("situacao", "ativo"),
     ]);
     if (vinculosAcordoResult.error) throw vinculosAcordoResult.error;
     if (acordosAtivosResult.error) throw acordosAtivosResult.error;
