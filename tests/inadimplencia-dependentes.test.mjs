@@ -10,8 +10,8 @@ const sociosPage = readFileSync(new URL('../app/socios/page.tsx', import.meta.ur
 test('titular A é contado em Sócios e cônjuge B fica em Dependentes', () => {
   assert.match(sociosApi, /if \(matricula\.endsWith\("A"\)\) return true/);
   assert.match(sociosApi, /if \(matricula\.endsWith\("B"\)\) return false/);
-  assert.match(sociosPage, /if \(/A\$\//);
-  assert.match(sociosPage, /if \(/B\$\//);
+  assert.ok(sociosPage.includes("/A$/.test(matricula)"));
+  assert.ok(sociosPage.includes("/B$/.test(matricula)"));
 });
 
 test('resumo do painel usa a mesma regra de visibilidade da lista Sócios', () => {
