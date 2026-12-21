@@ -111,13 +111,6 @@ function proximoDiaISO(valor: string) {
   return `${proximo.getUTCFullYear()}-${String(proximo.getUTCMonth() + 1).padStart(2, "0")}-${String(proximo.getUTCDate()).padStart(2, "0")}`;
 }
 
-function competenciaBR(valor: string | null | undefined) {
-  if (!valor) return "—";
-  const [ano, mes] = valor.slice(0, 7).split("-");
-  const nomeMes = MESES_RELATORIO[Number(mes) - 1];
-  return nomeMes ? `${nomeMes}/${ano}` : valor;
-}
-
 function percentual(valor: number, total: number) {
   if (!total) return "0,0%";
   return `${((valor / total) * 100).toFixed(1).replace(".", ",")}%`;
@@ -309,10 +302,6 @@ export default function RelatoriosPage() {
     return (!dataInicial || d >= dataInicial) && (!dataFinal || d <= dataFinal);
   }), [mensalidades, dataInicial, dataFinal, anoFiltro, mesesFiltro, usarMesesEspecificos]);
 
-  const totalMensalidadesLancadas = useMemo(() => mensalidadesPeriodo.filter((m) => !mensalidadeIsenta(m)).reduce((t, m) => t + valorMensalidade(m), 0), [mensalidadesPeriodo]);
-  const totalMensalidadesPagas = useMemo(() => mensalidadesPeriodo.filter(mensalidadeFoiPaga).reduce((t, m) => t + valorMensalidade(m), 0), [mensalidadesPeriodo]);
-  const totalMensalidadesVencidas = useMemo(() => mensalidadesPeriodo.filter((m) => !mensalidadeFoiPaga(m) && !mensalidadeIsenta(m) && Boolean(m.data_vencimento) && m.data_vencimento!.slice(0, 10) < hojeISO).reduce((t, m) => t + valorMensalidade(m), 0), [mensalidadesPeriodo]);
-  const totalMensalidadesEmAberto = useMemo(() => mensalidadesPeriodo.filter((m) => !mensalidadeFoiPaga(m) && !mensalidadeIsenta(m) && (!m.data_vencimento || m.data_vencimento.slice(0, 10) >= hojeISO)).reduce((t, m) => t + valorMensalidade(m), 0), [mensalidadesPeriodo]);
 
   const entradas = useMemo(
     () =>

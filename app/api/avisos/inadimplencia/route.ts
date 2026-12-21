@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { exigirAdministrador, getServiceClient } from "@/lib/guaraniAuth";
-import { mensalidadeRegistroAnteriorAAssociacao, obterPrimeiraCompetenciaPaga } from "@/lib/competenciaAssociacao";
+import { obterPrimeiraCompetenciaPaga } from "@/lib/competenciaAssociacao";
 
 function isPago(v: unknown) { return ["pago", "paid", "quitado", "recebido", "isento", "isenta"].includes(String(v || "").trim().toLowerCase()); }
 
