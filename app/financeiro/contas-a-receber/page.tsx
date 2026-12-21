@@ -18,7 +18,7 @@ import MenuLateralPadrao from "../../components/MenuLateralPadrao";
 import CabecalhoPadrao from "../../components/CabecalhoPadrao";
 
 type Conta = { id: string; nome: string; banco: string | null; ativo: boolean };
-type Origem = "temporada" | "titulo" | "acordo";
+type Origem = "temporada" | "titulo" | "acordo" | "acordo_divida";
 type Parcela = {
   id: string;
   parcela_id: string;
@@ -186,7 +186,12 @@ export default function ContasAReceberPage() {
     setSalvando(true);
     setMensagem("");
     try {
-      if (parcelaSelecionada.origem === "acordo") {
+      if (parcelaSelecionada.origem === "acordo_divida") {
+        await api("/api/acordos", { method: "PATCH", body: JSON.stringify({
+          outra_divida_id: parcelaSelecionada.parcela_id, conta_bancaria_id: contaPagamento,
+          forma_pagamento: formaPagamento, data_pagamento: dataPagamento,
+        }) });
+      } else if (parcelaSelecionada.origem === "acordo") {
         await api("/api/acordos", { method: "PATCH", body: JSON.stringify({
           parcela_id: parcelaSelecionada.parcela_id, conta_bancaria_id: contaPagamento,
           forma_pagamento: formaPagamento, data_pagamento: dataPagamento,
@@ -266,7 +271,7 @@ export default function ContasAReceberPage() {
         </div>
 
         <div className="overflow-hidden rounded-2xl border border-[#dce8e1] bg-white shadow-sm">
-          <div className="flex items-center justify-between border-b border-[#e2ebe6] px-5 py-4"><div><h2 className="font-bold text-[#173d2e]">Parcelas a receber</h2><p className="text-xs text-gray-500">{totalLinhas} parcela(s) encontradas</p></div><span className="rounded-full bg-[#e8f3ee] px-3 py-1 text-xs font-bold text-[#005a3c]">Temporadas + Títulos</span></div>
+          <div className="flex items-center justify-between border-b border-[#e2ebe6] px-5 py-4"><div><h2 className="font-bold text-[#173d2e]">Parcelas a receber</h2><p className="text-xs text-gray-500">{totalLinhas} parcela(s) encontradas</p></div><span className="rounded-full bg-[#e8f3ee] px-3 py-1 text-xs font-bold text-[#005a3c]">Temporadas + Títulos + Acordos</span></div>
           {carregando ? <div className="p-10 text-center text-sm text-gray-500">Carregando parcelas...</div> : totalLinhas === 0 ? <div className="p-10 text-center text-sm text-gray-500">Nenhuma parcela encontrada para os filtros selecionados.</div> : <div className="overflow-x-auto">
             <table className="w-full min-w-[900px] text-left text-sm">
               <thead className="bg-[#f3f8f5] text-xs uppercase tracking-wide text-[#557166]"><tr><th className="px-4 py-3">Vencimento</th><th className="px-4 py-3">Associado / comprador</th><th className="px-4 py-3">Origem</th><th className="px-4 py-3">Parcela</th><th className="px-4 py-3 text-right">Valor</th><th className="px-4 py-3">Situação</th><th className="px-4 py-3 text-right">Ação</th></tr></thead>

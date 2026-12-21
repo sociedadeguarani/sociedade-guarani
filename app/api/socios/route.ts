@@ -41,7 +41,7 @@ function mensalidadePaga(situacao: unknown) {
   return ["pago", "paga", "paid", "quitado", "quitada", "recebido", "recebida", "baixado", "baixada", "confirmado", "confirmada", "compensado", "compensada", "isento", "isenta", "cancelado", "cancelada"].includes(status);
 }
 
-function agruparAtrasos(mensalidades: Array<Record<string, unknown>>, hoje: string, sociosPorId: Map<string, Record<string, unknown>>, primeiraCompetenciaPagaPorSocio: Map<string, string>) {
+function agruparAtrasos(mensalidades: Array<Record<string, unknown>>, hoje: string, sociosPorId: Map<string, Record<string, unknown>>, primeiraCompetenciaPagaPorSocio: Map<string, string>, mensalidadesEmAcordoAtivo: Set<string>) {
   const mapa = new Map<string, Set<string>>();
   for (const m of mensalidades) {
     const id = String(m.socio_id || "");
@@ -51,7 +51,7 @@ function agruparAtrasos(mensalidades: Array<Record<string, unknown>>, hoje: stri
     // ainda identifica uma cobrança vencida. A competência do mês corrente
     // não é marcada como atraso sem uma data de vencimento confirmada.
     const vencimento = vencimentoInformado || (/^\d{4}-\d{2}$/.test(competenciaInformada) && competenciaInformada < hoje.slice(0, 7) ? `${competenciaInformada}-01` : "");
-    if (!id || !vencimento || vencimento >= hoje || mensalidadePaga(m.situacao)) continue;
+    if (!id || !vencimento || vencimento >= hoje || mensalidadePaga(m.situacao) || mensalidadesEmAcordoAtivo.has(String(m.id || ""))) continue;
     const competencia = String(m.competencia || vencimento).slice(0, 7);
     if (!/^\d{4}-\d{2}$/.test(competencia)) continue;
     const socio = sociosPorId.get(id);
@@ -176,6 +176,20 @@ export async function GET(request: Request) {
           mensalidadesPorSocio.set(idSocio, lista);
         }
       }
+      // Mensalidades vinculadas a acordos ativos não contam como atraso individual:
+      // a cobrança passa a ser acompanhada pelas parcelas do próprio acordo.
+      const { data: acordosAtivos, error: acordosAtivosErr } = await db
+        .from("acordos_mensalidades").select("id").eq("situacao", "ativo");
+      if (acordosAtivosErr) throw new Error(erroBanco(acordosAtivosErr));
+      const idsAcordosAtivos = (acordosAtivos || []).map((a) => String(a.id));
+      const mensalidadesEmAcordoAtivo = new Set<string>();
+      if (idsAcordosAtivos.length) {
+        const { data: vinculosAtivos, error: vinculosAtivosErr } = await db
+          .from("acordos_mensalidades_itens").select("mensalidade_id")
+          .eq("ativo", true).in("acordo_id", idsAcordosAtivos);
+        if (vinculosAtivosErr) throw new Error(erroBanco(vinculosAtivosErr));
+        for (const vinculo of vinculosAtivos || []) mensalidadesEmAcordoAtivo.add(String(vinculo.mensalidade_id));
+      }
       const primeiraCompetenciaPagaPorSocio = new Map<string, string>();
       for (const [idSocio, historico] of mensalidadesPorSocio) {
         const primeira = obterPrimeiraCompetenciaPaga(historico);
@@ -199,6 +213,7 @@ export async function GET(request: Request) {
         hoje,
         new Map(registros.map((s) => [String(s.id || ""), s])),
         primeiraCompetenciaPagaPorSocio,
+        mensalidadesEmAcordoAtivo,
       );
     }
 

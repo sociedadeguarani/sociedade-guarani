@@ -370,6 +370,48 @@ export async function PATCH(request: Request) {
       if (cancelarErr) throw cancelarErr;
       return NextResponse.json({ ok: true, message: "Acordo desfeito. As mensalidades originais voltaram a ficar disponíveis, sem apagar o histórico." });
     }
+    if (body.outra_divida_id) {
+      const itemId = String(body.outra_divida_id);
+      const contaId = String(body.conta_bancaria_id || "");
+      const forma = String(body.forma_pagamento || "");
+      const data = String(body.data_pagamento || hojeBrasil());
+      if (!itemId || !contaId || !FORMAS.has(forma) || !/^\d{4}-\d{2}-\d{2}$/.test(data)) return erro("Informe dívida, conta, forma e data válidas.");
+      const { data: item, error: itemErr } = await db.from("acordos_mensalidades_outros_itens")
+        .select("id,acordo_id,descricao,valor,situacao,movimentacao_id").eq("id", itemId).maybeSingle();
+      if (itemErr) throw itemErr;
+      if (!item) return erro("Outra dívida não encontrada.", 404);
+      if (item.situacao === "pago" || item.movimentacao_id) return erro("Esta dívida já foi recebida.", 409);
+      const { data: conta, error: contaErr } = await db.from("contas_bancarias").select("id,ativo").eq("id", contaId).maybeSingle();
+      if (contaErr) throw contaErr;
+      if (!conta || conta.ativo === false) return erro("Conta de recebimento inválida ou inativa.");
+      const { data: acordo, error: acordoErr } = await db.from("acordos_mensalidades").select("id,socio_id,numero,situacao").eq("id", item.acordo_id).maybeSingle();
+      if (acordoErr) throw acordoErr;
+      if (!acordo || acordo.situacao !== "ativo") return erro("Acordo não está ativo.", 409);
+      const { data: socio, error: socioErr } = await db.from("socios").select("nome").eq("id", acordo.socio_id).maybeSingle();
+      if (socioErr) throw socioErr;
+      const { data: atualizado, error: atualizaErr } = await db.from("acordos_mensalidades_outros_itens")
+        .update({ situacao: "pago", data_pagamento: data, forma_pagamento: forma, conta_bancaria_id: contaId })
+        .eq("id", itemId).eq("situacao", "em_aberto").select("id").maybeSingle();
+      if (atualizaErr) throw atualizaErr;
+      if (!atualizado) return erro("Esta dívida já foi recebida. Atualize a tela.", 409);
+      try {
+        const { data: movimento, error: movErr } = await db.from("movimentacoes_financeiras").insert({
+          conta_bancaria_id: contaId, conta_destino_id: null, tipo: "entrada",
+          categoria: "Acordo de mensalidades", descricao: `Outra dívida do acordo — ${socio?.nome || "Sócio"} — ${item.descricao}`,
+          valor: Number(item.valor), data_movimentacao: data, forma_pagamento: forma,
+          origem_tipo: "acordo_mensalidades_outra_divida", origem_id: itemId,
+          socio_id: acordo.socio_id, dependente_id: null, created_by: auth.usuario.id,
+          conciliado: false, observacoes: `Recebimento de outra dívida do acordo ${acordo.numero || acordo.id}.`,
+        }).select("id").single();
+        if (movErr) throw movErr;
+        const { error: vinculoErr } = await db.from("acordos_mensalidades_outros_itens").update({ movimentacao_id: movimento.id }).eq("id", itemId);
+        if (vinculoErr) throw vinculoErr;
+        return NextResponse.json({ ok: true, message: "Outra dívida recebida e lançada no Financeiro." });
+      } catch (e) {
+        await db.from("acordos_mensalidades_outros_itens").update({ situacao: "em_aberto", data_pagamento: null, forma_pagamento: null, conta_bancaria_id: null }).eq("id", itemId);
+        throw e;
+      }
+    }
     const parcelaId = String(body.parcela_id || "");
     const contaId = String(body.conta_bancaria_id || "");
     const forma = String(body.forma_pagamento || "");
