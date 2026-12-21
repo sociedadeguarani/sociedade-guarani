@@ -39,8 +39,9 @@ test('dependentes de titular inativo são considerados inativos e excluídos da 
 
 test('o indicador financeiro não assume em dia se o histórico contém competências vencidas', () => {
   assert.match(sociosApi, /atrasos\.get\(alvo\)\?\.size \|\| 0/);
-  assert.match(carteirinhasApi, /statusPorMensalidades\(mensalidades, hoje\)/);
-  assert.match(carteirinhasApi, /competenciaInformada < hoje\.slice\(0, 7\)/);
+  assert.match(carteirinhasApi, /mensalidadesParaCalculo = mensalidades\.filter\([\s\S]*?!mensalidadesEmAcordo\.has/);
+  assert.match(carteirinhasApi, /statusPorMensalidades\(mensalidadesParaCalculo, hoje\)/);
+  assert.match(carteirinhasApi, /competencia < hoje\.slice\(0, 7\)/);
 });
 
 test('cadastro sem nenhuma mensalidade não é apresentado como em dia', () => {

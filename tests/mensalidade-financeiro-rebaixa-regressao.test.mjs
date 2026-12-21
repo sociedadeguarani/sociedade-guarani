@@ -17,8 +17,9 @@ test('rebaixa arquiva a receita antiga estornada sem apagar o histórico', () =>
 test('rebaixa também arquiva a tarifa anterior para liberar o índice único', () => {
   assert.match(api, /origem_tipo: "tarifa_mensalidade_estornada"/);
   assert.match(api, /data: tarifasExistentes/);
-  assert.match(api, /const tarifasAtivasSemCiclo/);
-  assert.match(api, /tarifa bancária anterior ainda vinculada/);
+  assert.match(api, /const idsSemEntradaAtivaComEstorno/);
+  assert.match(api, /const tarifasLegadasEstornadas = \(tarifasExistentes \|\| \[\]\)\.filter/);
+  assert.match(api, /Não foi possível liberar a tarifa do ciclo estornado/);
 });
 
 test('a baixa cria a receita e a tarifa antes de atualizar a mensalidade para paga', () => {
