@@ -273,17 +273,46 @@ export async function PATCH(request: Request) {
           if (movErr) throw movErr;
           novoMovimentoEntradaId = movimento.id;
         }
-        const novasParcelas = parcelas.map((p, i) => ({
-          acordo_id: acordoId, numero: parcelasPagas.length + i + 1,
-          descricao: "Parcela " + (parcelasPagas.length + i + 1),
-          valor: Number(p.valor), data_vencimento: p.data_vencimento,
-          situacao: "em_aberto", forma_pagamento: formaParcelas, conta_bancaria_id: contaParcelas,
-        }));
+        // Reaproveita as parcelas em aberto para evitar conflito de numeração
+        // (a Parcela 1 antiga ainda existe quando a nova Parcela 1 é salva).
+        // Primeiro desloca temporariamente a numeração das parcelas abertas;
+        // depois atualiza as existentes, cria apenas as adicionais e remove excedentes.
+        const baseNumero = 1000000;
+        for (let i = 0; i < parcelasAbertas.length; i++) {
+          const { error: deslocaErr } = await db.from("acordos_mensalidades_parcelas")
+            .update({ numero: baseNumero + i }).eq("id", parcelasAbertas[i].id);
+          if (deslocaErr) throw deslocaErr;
+        }
+        const manter = Math.min(parcelasAbertas.length, parcelas.length);
+        for (let i = 0; i < manter; i++) {
+          const numero = parcelasPagas.length + i + 1;
+          const { error: atualizaParcelaErr } = await db.from("acordos_mensalidades_parcelas")
+            .update({
+              numero, descricao: "Parcela " + numero, valor: Number(parcelas[i].valor),
+              data_vencimento: parcelas[i].data_vencimento, situacao: "em_aberto",
+              forma_pagamento: formaParcelas, conta_bancaria_id: contaParcelas,
+            }).eq("id", parcelasAbertas[i].id);
+          if (atualizaParcelaErr) throw atualizaParcelaErr;
+        }
+        const novasParcelas = parcelas.slice(manter).map((p, i) => {
+          const numero = parcelasPagas.length + manter + i + 1;
+          return {
+            acordo_id: acordoId, numero, descricao: "Parcela " + numero,
+            valor: Number(p.valor), data_vencimento: p.data_vencimento,
+            situacao: "em_aberto", forma_pagamento: formaParcelas, conta_bancaria_id: contaParcelas,
+          };
+        });
         if (novasParcelas.length) {
           const { data: criadas, error: criaParcelasErr } = await db.from("acordos_mensalidades_parcelas")
             .insert(novasParcelas).select("id");
           if (criaParcelasErr) throw criaParcelasErr;
           novasParcelasIds = (criadas || []).map(p => String(p.id));
+        }
+        const excedentes = parcelasAbertas.slice(manter).map(p => String(p.id));
+        if (excedentes.length) {
+          const { error: removeExcedentesErr } = await db.from("acordos_mensalidades_parcelas")
+            .delete().in("id", excedentes);
+          if (removeExcedentesErr) throw removeExcedentesErr;
         }
         const atualizacao: Record<string, unknown> = {
           valor_total: total,
