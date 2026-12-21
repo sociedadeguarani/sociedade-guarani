@@ -41,9 +41,12 @@ function mensalidadePaga(situacao: unknown) {
   return ["pago", "paga", "paid", "quitado", "quitada", "recebido", "recebida", "baixado", "baixada", "confirmado", "confirmada", "compensado", "compensada", "isento", "isenta", "cancelado", "cancelada"].includes(status);
 }
 
-function agruparAtrasos(mensalidades: Array<Record<string, unknown>>, hoje: string, sociosPorId: Map<string, Record<string, unknown>>, primeiraCompetenciaPagaPorSocio: Map<string, string>) {
+function agruparAtrasos(mensalidades: Array<Record<string, unknown>>, hoje: string, sociosPorId: Map<string, Record<string, unknown>>, primeiraCompetenciaPagaPorSocio: Map<string, string>, mensalidadesEmAcordosAtivos: Set<string>) {
   const mapa = new Map<string, Set<string>>();
   for (const m of mensalidades) {
+    // Competências já renegociadas em acordo ativo não podem continuar contando
+    // como inadimplência individual na tela de Sócios.
+    if (mensalidadesEmAcordosAtivos.has(String(m.id || ""))) continue;
     const id = String(m.socio_id || "");
     const competenciaInformada = String(m.competencia || "").slice(0, 7);
     const vencimentoInformado = String(m.data_vencimento || "").slice(0, 10);
@@ -194,11 +197,31 @@ export async function GET(request: Request) {
           sociosComHistorico.add(idSocio);
         }
       }
+      // Exclui do contador individual as mensalidades que já estão vinculadas
+      // a acordos ativos. O débito continua aparecendo nas parcelas do acordo
+      // em Contas a Receber, sem duplicar a inadimplência do associado.
+      const acordosAtivosResult = await db.from("acordos_mensalidades")
+        .select("id").eq("situacao", "ativo");
+      if (acordosAtivosResult.error) throw new Error(erroBanco(acordosAtivosResult.error));
+      const idsAcordosAtivos = (acordosAtivosResult.data || []).map((a) => String(a.id));
+      const mensalidadesEmAcordosAtivos = new Set<string>();
+      if (idsAcordosAtivos.length) {
+        const { data: vinculosAcordos, error: vinculosAcordosError } = await db
+          .from("acordos_mensalidades_itens")
+          .select("mensalidade_id")
+          .in("acordo_id", idsAcordosAtivos)
+          .eq("ativo", true);
+        if (vinculosAcordosError) throw new Error(erroBanco(vinculosAcordosError));
+        for (const vinculo of vinculosAcordos || []) {
+          if (vinculo.mensalidade_id) mensalidadesEmAcordosAtivos.add(String(vinculo.mensalidade_id));
+        }
+      }
       atrasos = agruparAtrasos(
         mensalidades,
         hoje,
         new Map(registros.map((s) => [String(s.id || ""), s])),
         primeiraCompetenciaPagaPorSocio,
+        mensalidadesEmAcordosAtivos,
       );
     }
 
