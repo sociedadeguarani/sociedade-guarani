@@ -112,7 +112,7 @@ export async function POST(request: Request) {
     const { data: acordo, error: acordoErr } = await db.from("acordos_mensalidades").insert({
       socio_id: socioId, valor_total: total, valor_entrada: entrada,
       quantidade_parcelas: parcelas.length, observacoes: String(body.observacoes || "").trim() || null,
-      situacao: entrada >= total ? "concluido" : "ativo", created_by: auth.usuario.id,
+      situacao: entrada >= total && outrasDividas.length === 0 ? "concluido" : "ativo", created_by: auth.usuario.id,
     }).select("*").single();
     if (acordoErr) throw acordoErr;
     try {
@@ -296,7 +296,7 @@ export async function PATCH(request: Request) {
           valor_total: total,
           valor_entrada: entrada,
           quantidade_parcelas: parcelasPagas.length + parcelas.length,
-          situacao: saldoEmAberto <= 0.009 ? "concluido" : "ativo",
+          situacao: saldoEmAberto <= 0.009 && totalOutrasDividas <= 0.009 ? "concluido" : "ativo",
           observacoes,
         };
         if (!entradaProtegida) {
