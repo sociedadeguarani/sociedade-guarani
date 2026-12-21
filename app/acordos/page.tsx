@@ -204,7 +204,7 @@ export default function AcordosPage() {
     if (!selecionadas.length && !dezembroSelecionado && !outrasDividas.some(d => d.descricao.trim() && Number(d.valor) > 0)) { setErro("Selecione mensalidades, dezembro/2026 ou informe ao menos outra dívida."); return; }
     if (!Number.isInteger(Number(entrada)) || total <= 0 || Number(entrada) + valorParcelasPagas > total) { setErro("Confira o valor total, a entrada e os recebimentos já realizados."); return; }
     if (parcelas.some(p => !p.data_vencimento || p.data_vencimento < hoje())) { setErro("Não é permitido cadastrar parcelas com vencimento anterior a hoje. Ajuste as datas para hoje ou uma data futura."); return; }
-    if (parcelas.reduce((s, p) => s + Math.round(Number(p.valor || 0) * 100), 0) !== Math.round((total - Number(entrada || 0) - valorParcelasPagas) * 100)) { setErro("As parcelas em aberto devem corresponder ao saldo restante do acordo."); return; }
+    if (parcelas.reduce((s, p) => s + Math.round(Number(p.valor || 0) * 100), 0) !== Math.round((total - Number(entrada || 0) - valorParcelasPagas - totalOutrasDividas) * 100)) { setErro("As parcelas em aberto devem corresponder ao saldo restante do acordo."); return; }
     if (Number(entrada) > 0 && (!contaEntrada || !["pix","cheque","debito_em_conta","dinheiro"].includes(formaEntrada))) { setErro("Selecione a conta que receberá a entrada."); return; }
     if (parcelas.some(p => Number(p.valor) > 0) && !contaParcelas) { setErro("Selecione a conta que receberá as parcelas."); return; }
     setSalvando(true);
