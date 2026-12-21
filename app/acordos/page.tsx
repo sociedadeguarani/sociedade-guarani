@@ -140,7 +140,7 @@ export default function AcordosPage() {
     const base = Math.floor((saldo / n) * 100) / 100;
     setParcelas(Array.from({ length: n }, (_, i) => ({
       valor: (i === n - 1 ? saldo - base * (n - 1) : base).toFixed(2),
-      data_vencimento: (() => { const d = new Date(`${hoje()}T12:00:00`); d.setMonth(d.getMonth() + i + 1); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; })(),
+      data_vencimento: (editandoAcordoId && parcelas[i]?.data_vencimento) || (() => { const d = new Date(`${hoje()}T12:00:00`); d.setMonth(d.getMonth() + i + 1); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; })(),
     })));
   }
   function atualizarEntrada(valor: string) {
@@ -171,8 +171,12 @@ export default function AcordosPage() {
     } : null);
     setValorTotal(String(a.valor_total));
     setEntrada(String(a.valor_entrada || 0));
-    setQuantidade(String(a.parcelas.length || 1));
-    setParcelas(parcelasAbertas.map(p => ({ valor: String(p.valor), data_vencimento: p.data_vencimento })));
+    const saldoAberto = Number(a.valor_total) - Number(a.valor_entrada || 0) - parcelasPagas.reduce((s, p) => s + Number(p.valor || 0), 0);
+    // Acordo com saldo mas sem parcela em aberto: recria a linha para informar o vencimento.
+    const linhas = parcelasAbertas.length ? parcelasAbertas.map(p => ({ valor: String(p.valor), data_vencimento: p.data_vencimento }))
+      : saldoAberto > 0.009 ? [{ valor: saldoAberto.toFixed(2), data_vencimento: hoje() }] : [];
+    setQuantidade(String(linhas.length || 1));
+    setParcelas(linhas);
     setValorParcelasPagas(parcelasPagas.reduce((s, p) => s + Number(p.valor || 0), 0));
     setQuantidadeParcelasPagas(parcelasPagas.length);
     setEntradaProtegida(entradaJaRecebida);
@@ -180,7 +184,7 @@ export default function AcordosPage() {
     setContaEntrada(a.conta_entrada_id || "");
     setDataEntrada(a.data_entrada || hoje());
     setFormaParcelas(parcelasAbertas[0]?.forma_pagamento || "boleto");
-    setContaParcelas(parcelasAbertas[0]?.conta_bancaria_id || "");
+    setContaParcelas(parcelasAbertas[0]?.conta_bancaria_id || contas[0]?.id || "");
     setObservacoes(a.observacoes || "");
     setOutrasDividas(a.outras_dividas.map(d => ({ descricao: d.descricao, valor: String(d.valor) })));
     setMensagem("Editando condições do acordo. As mensalidades e outras dívidas vinculadas serão preservadas.");
@@ -204,7 +208,7 @@ export default function AcordosPage() {
     if (!selecionadas.length && !dezembroSelecionado && !outrasDividas.some(d => d.descricao.trim() && Number(d.valor) > 0)) { setErro("Selecione mensalidades, dezembro/2026 ou informe ao menos outra dívida."); return; }
     if (!Number.isInteger(Number(entrada)) || total <= 0 || Number(entrada) + valorParcelasPagas > total) { setErro("Confira o valor total, a entrada e os recebimentos já realizados."); return; }
     if (parcelas.some(p => !p.data_vencimento || p.data_vencimento < hoje())) { setErro("Não é permitido cadastrar parcelas com vencimento anterior a hoje. Ajuste as datas para hoje ou uma data futura."); return; }
-    if (parcelas.reduce((s, p) => s + Math.round(Number(p.valor || 0) * 100), 0) !== Math.round((total - Number(entrada || 0) - valorParcelasPagas - totalOutrasDividas) * 100)) { setErro("As parcelas em aberto devem corresponder ao saldo restante do acordo."); return; }
+    if (parcelas.reduce((s, p) => s + Math.round(Number(p.valor || 0) * 100), 0) !== Math.round((total - Number(entrada || 0) - valorParcelasPagas) * 100)) { setErro("As parcelas em aberto devem corresponder ao saldo restante do acordo."); return; }
     if (Number(entrada) > 0 && (!contaEntrada || !["pix","cheque","debito_em_conta","dinheiro"].includes(formaEntrada))) { setErro("Selecione a conta que receberá a entrada."); return; }
     if (parcelas.some(p => Number(p.valor) > 0) && !contaParcelas) { setErro("Selecione a conta que receberá as parcelas."); return; }
     setSalvando(true);

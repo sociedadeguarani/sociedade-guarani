@@ -112,7 +112,7 @@ export async function POST(request: Request) {
     const { data: acordo, error: acordoErr } = await db.from("acordos_mensalidades").insert({
       socio_id: socioId, valor_total: total, valor_entrada: entrada,
       quantidade_parcelas: parcelas.length, observacoes: String(body.observacoes || "").trim() || null,
-      situacao: entrada >= total && outrasDividas.length === 0 ? "concluido" : "ativo", created_by: auth.usuario.id,
+      situacao: entrada >= total ? "concluido" : "ativo", created_by: auth.usuario.id,
     }).select("*").single();
     if (acordoErr) throw acordoErr;
     try {
@@ -242,9 +242,8 @@ export async function PATCH(request: Request) {
         return erro("A entrada já foi recebida e está protegida. Para corrigir um recebimento, faça o estorno financeiro correspondente antes de alterar o acordo.", 409);
       if (entrada + valorParcelasPagas > total)
         return erro("O valor total não pode ser menor que a entrada e as parcelas já recebidas.", 409);
-      const totalOutrasDividas = outrasDividas.reduce((s, d) => s + Number(d.valor || 0), 0);
-      const saldoEmAberto = total - entrada - valorParcelasPagas - totalOutrasDividas;
-      if (saldoEmAberto < -0.009) return erro("O valor das outras dívidas, da entrada e dos recebimentos não pode ultrapassar o total negociado.");
+      const saldoEmAberto = total - entrada - valorParcelasPagas;
+      if (saldoEmAberto < -0.009) return erro("A entrada e os recebimentos não podem ultrapassar o total negociado.");
       if (parcelas.reduce((s,p)=>s+Math.round(Number(p.valor || 0)*100),0) !== Math.round(saldoEmAberto*100))
         return erro("A soma das parcelas em aberto deve corresponder ao saldo restante do acordo.");
       if (saldoEmAberto > 0.009 && (!parcelas.length || !contaParcelas))
@@ -265,6 +264,7 @@ export async function PATCH(request: Request) {
       let novoMovimentoEntradaId: string | null = null;
       let novasParcelasIds: string[] = [];
       let outrasDividasAtualizadas = false;
+      let parcelasAlteradas = false;
       try {
         if (entrada > 0 && !entradaProtegida) {
           const { data: socio, error: socioErr } = await db.from("socios").select("nome").eq("id", acordoEditar.socio_id).maybeSingle();
@@ -280,11 +280,20 @@ export async function PATCH(request: Request) {
           if (movErr) throw movErr;
           novoMovimentoEntradaId = movimento.id;
         }
-        const novasParcelas = parcelas.map((p, i) => ({
-          acordo_id: acordoId, numero: parcelasPagas.length + i + 1,
-          descricao: "Parcela " + (parcelasPagas.length + i + 1),
+        const maiorNumero = Math.max(0, ...(parcelasAtuais || []).map(p => Number(p.numero || 0)));
+        const dadosParcela = (p: ParcelaInput) => ({
           valor: Number(p.valor), data_vencimento: p.data_vencimento,
-          situacao: "em_aberto", forma_pagamento: formaParcelas, conta_bancaria_id: contaParcelas,
+          forma_pagamento: formaParcelas, conta_bancaria_id: contaParcelas,
+        });
+        for (let i = 0; i < Math.min(parcelas.length, parcelasAbertas.length); i++) {
+          parcelasAlteradas = true;
+          const { error: alteraErr } = await db.from("acordos_mensalidades_parcelas")
+            .update(dadosParcela(parcelas[i])).eq("id", parcelasAbertas[i].id);
+          if (alteraErr) throw alteraErr;
+        }
+        const novasParcelas = parcelas.slice(parcelasAbertas.length).map((p, i) => ({
+          ...dadosParcela(p), acordo_id: acordoId, numero: maiorNumero + i + 1,
+          descricao: "Parcela " + (maiorNumero + i + 1), situacao: "em_aberto",
         }));
         if (novasParcelas.length) {
           const { data: criadas, error: criaParcelasErr } = await db.from("acordos_mensalidades_parcelas")
@@ -296,7 +305,7 @@ export async function PATCH(request: Request) {
           valor_total: total,
           valor_entrada: entrada,
           quantidade_parcelas: parcelasPagas.length + parcelas.length,
-          situacao: saldoEmAberto <= 0.009 && totalOutrasDividas <= 0.009 ? "concluido" : "ativo",
+          situacao: saldoEmAberto <= 0.009 ? "concluido" : "ativo",
           observacoes,
         };
         if (!entradaProtegida) {
@@ -316,11 +325,28 @@ export async function PATCH(request: Request) {
         const { error: atualizaAcordoErr } = await db.from("acordos_mensalidades")
           .update(atualizacao).eq("id", acordoId);
         if (atualizaAcordoErr) throw atualizaAcordoErr;
-        if (parcelasAbertas.length) {
-          const idsAntigos = parcelasAbertas.map(p => String(p.id));
-          const { error: removeAntigasErr } = await db.from("acordos_mensalidades_parcelas")
-            .delete().in("id", idsAntigos);
-          if (removeAntigasErr) throw removeAntigasErr;
+        const sobrando = parcelasAbertas.slice(parcelas.length).map(p => String(p.id));
+        if (sobrando.length) {
+          parcelasAlteradas = true;
+          const { error: removeErr } = await db.from("acordos_mensalidades_parcelas").delete().in("id", sobrando);
+          if (removeErr) throw removeErr;
+        }
+        // Se a edição quitou o acordo, dar baixa nas mensalidades vinculadas.
+        if (saldoEmAberto <= 0.009) {
+          const { data: vinculos, error: vinculosErr } = await db.from("acordos_mensalidades_itens")
+            .select("mensalidade_id").eq("acordo_id", acordoId).eq("ativo", true);
+          if (vinculosErr) throw vinculosErr;
+          const idsMensalidades = (vinculos || []).map(v => String(v.mensalidade_id));
+          if (idsMensalidades.length) {
+            const { error: baixaErr } = await db.from("mensalidades")
+              .update({ situacao: "pago", data_pagamento: hojeBrasil() })
+              .in("id", idsMensalidades).in("situacao", ["em_aberto", "em_atraso"]);
+            if (baixaErr) throw baixaErr;
+          }
+          for (const tabela of ["acordos_mensalidades_itens", "acordos_mensalidades_competencias"]) {
+            const { error: desativaErr } = await db.from(tabela).update({ ativo: false }).eq("acordo_id", acordoId).eq("ativo", true);
+            if (desativaErr) throw desativaErr;
+          }
         }
         return NextResponse.json({ ok: true, message: "Acordo atualizado. Entradas e parcelas já recebidas foram preservadas; somente o saldo em aberto foi ajustado." });
       } catch (e) {
@@ -329,6 +355,7 @@ export async function PATCH(request: Request) {
           if ((outrasDividasAtuais || []).length) await db.from("acordos_mensalidades_outros_itens").insert((outrasDividasAtuais || []).map(d => ({ acordo_id: acordoId, descricao: d.descricao, valor: d.valor })));
         }
         if (novasParcelasIds.length) await db.from("acordos_mensalidades_parcelas").delete().in("id", novasParcelasIds);
+        if (parcelasAlteradas) await db.from("acordos_mensalidades_parcelas").upsert(parcelasAbertas);
         await db.from("acordos_mensalidades").update({
           valor_total: acordoEditar.valor_total,
           valor_entrada: acordoEditar.valor_entrada,
