@@ -218,6 +218,9 @@ export async function PATCH(request: Request) {
       const contaEntrada = String(body.conta_entrada_id || "");
       const dataEntrada = String(body.data_entrada || hojeBrasil());
       const observacoes = String(body.observacoes || "").trim() || null;
+      const outrasDividas = Array.isArray(body.outras_dividas)
+        ? (body.outras_dividas as OutraDividaInput[]).filter(d => String(d.descricao || "").trim() && Number.isFinite(Number(d.valor)) && Number(d.valor) > 0)
+        : [];
       const dataValida = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
       if (!acordoId || !Number.isFinite(total) || total <= 0 || !Number.isFinite(entrada) || !Number.isInteger(entrada) || entrada < 0 ||
           parcelas.some(p => !Number.isFinite(Number(p.valor)) || Number(p.valor) <= 0 || !dataValida(String(p.data_vencimento)) || String(p.data_vencimento) < hojeBrasil()) ||
@@ -230,6 +233,9 @@ export async function PATCH(request: Request) {
       const { data: parcelasAtuais, error: parcelasAtuaisErr } = await db.from("acordos_mensalidades_parcelas")
         .select("*").eq("acordo_id", acordoId).order("numero");
       if (parcelasAtuaisErr) throw parcelasAtuaisErr;
+      const { data: outrasDividasAtuais, error: outrasDividasAtuaisErr } = await db.from("acordos_mensalidades_outros_itens")
+        .select("id,acordo_id,descricao,valor").eq("acordo_id", acordoId);
+      if (outrasDividasAtuaisErr) throw outrasDividasAtuaisErr;
       const parcelasPagas = (parcelasAtuais || []).filter(p => p.situacao === "pago");
       const parcelasAbertas = (parcelasAtuais || []).filter(p => p.situacao === "em_aberto");
       const valorParcelasPagas = parcelasPagas.reduce((s, p) => s + Number(p.valor || 0), 0);
@@ -285,6 +291,17 @@ export async function PATCH(request: Request) {
           if (criaParcelasErr) throw criaParcelasErr;
           novasParcelasIds = (criadas || []).map(p => String(p.id));
         }
+        // Atualiza somente os itens de outras dívidas deste acordo.
+        // Os itens anteriores ficam em memória para restauração se alguma etapa falhar.
+        const { error: removeOutrasErr } = await db.from("acordos_mensalidades_outros_itens")
+          .delete().eq("acordo_id", acordoId);
+        if (removeOutrasErr) throw removeOutrasErr;
+        if (outrasDividas.length) {
+          const { error: insereOutrasErr } = await db.from("acordos_mensalidades_outros_itens").insert(
+            outrasDividas.map(d => ({ acordo_id: acordoId, descricao: String(d.descricao).trim(), valor: Number(d.valor) }))
+          );
+          if (insereOutrasErr) throw insereOutrasErr;
+        }
         const atualizacao: Record<string, unknown> = {
           valor_total: total,
           valor_entrada: entrada,
@@ -311,6 +328,12 @@ export async function PATCH(request: Request) {
         return NextResponse.json({ ok: true, message: "Acordo atualizado. Entradas e parcelas já recebidas foram preservadas; somente o saldo em aberto foi ajustado." });
       } catch (e) {
         if (novasParcelasIds.length) await db.from("acordos_mensalidades_parcelas").delete().in("id", novasParcelasIds);
+        await db.from("acordos_mensalidades_outros_itens").delete().eq("acordo_id", acordoId);
+        if ((outrasDividasAtuais || []).length) {
+          await db.from("acordos_mensalidades_outros_itens").insert((outrasDividasAtuais || []).map(d => ({
+            acordo_id: acordoId, descricao: d.descricao, valor: Number(d.valor),
+          })));
+        }
         await db.from("acordos_mensalidades").update({
           valor_total: acordoEditar.valor_total,
           valor_entrada: acordoEditar.valor_entrada,
