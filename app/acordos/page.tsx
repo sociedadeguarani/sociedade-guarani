@@ -257,7 +257,7 @@ export default function AcordosPage() {
               {a.parcelas?.length > 0 && <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{a.parcelas.map(p => <div key={p.id} className="rounded bg-slate-50 p-2 text-xs"><div className="flex justify-between gap-2"><b>Parcela {p.numero}</b><b>{moeda(Number(p.valor))}</b></div><div className="mt-1 text-slate-500">Vencimento: {dataBr(p.data_vencimento)} • {p.situacao === "pago" ? `Pago em ${dataBr(p.data_pagamento || "")}` : p.situacao === "cancelado" ? "Cancelada" : "Em aberto"}</div></div>)}</div>}
               {a.outras_dividas?.length > 0 && <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50/60 p-3">
                 <p className="mb-2 text-xs font-semibold text-amber-900">Outras dívidas incluídas no acordo</p>
-                <div className="space-y-1">{a.outras_dividas.map((d, i) => <div key={d.id || i} className="flex justify-between gap-3 text-xs text-slate-700"><span>{d.descricao}</span><b>{moeda(Number(d.valor))}</b></div>)}</div>
+                <div className="space-y-1">{a.outras_dividas.map((d, i) => <div key={i} className="flex justify-between gap-3 text-xs text-slate-700"><span>{d.descricao}</span><b>{moeda(Number(d.valor))}</b></div>)}</div>
               </div>}
               {a.situacao === "ativo" && <div className="mt-3 flex flex-wrap justify-end gap-2">
                 <button type="button" onClick={() => iniciarEdicao(a)} className="rounded-lg border border-emerald-200 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-50">Editar acordo</button>
