@@ -242,7 +242,9 @@ export async function PATCH(request: Request) {
         return erro("A entrada já foi recebida e está protegida. Para corrigir um recebimento, faça o estorno financeiro correspondente antes de alterar o acordo.", 409);
       if (entrada + valorParcelasPagas > total)
         return erro("O valor total não pode ser menor que a entrada e as parcelas já recebidas.", 409);
-      const saldoEmAberto = total - entrada - valorParcelasPagas;
+      const totalOutrasDividas = outrasDividas.reduce((s, d) => s + Number(d.valor || 0), 0);
+      const saldoEmAberto = total - entrada - valorParcelasPagas - totalOutrasDividas;
+      if (saldoEmAberto < -0.009) return erro("O valor das outras dívidas, da entrada e dos recebimentos não pode ultrapassar o total negociado.");
       if (parcelas.reduce((s,p)=>s+Math.round(Number(p.valor || 0)*100),0) !== Math.round(saldoEmAberto*100))
         return erro("A soma das parcelas em aberto deve corresponder ao saldo restante do acordo.");
       if (saldoEmAberto > 0.009 && (!parcelas.length || !contaParcelas))
