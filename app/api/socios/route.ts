@@ -213,6 +213,7 @@ export async function GET(request: Request) {
         hoje,
         new Map(registros.map((s) => [String(s.id || ""), s])),
         primeiraCompetenciaPagaPorSocio,
+        mensalidadesEmAcordoAtivo,
       );
     }
 
