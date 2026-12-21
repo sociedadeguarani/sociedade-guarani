@@ -186,7 +186,12 @@ export default function ContasAReceberPage() {
     setSalvando(true);
     setMensagem("");
     try {
-      if (parcelaSelecionada.origem === "acordo_divida") {\n        await api("/api/acordos", { method: "PATCH", body: JSON.stringify({\n          outra_divida_id: parcelaSelecionada.parcela_id, conta_bancaria_id: contaPagamento,\n          forma_pagamento: formaPagamento, data_pagamento: dataPagamento,\n        }) });\n      } else if (parcelaSelecionada.origem === "acordo") {
+      if (parcelaSelecionada.origem === "acordo_divida") {
+        await api("/api/acordos", { method: "PATCH", body: JSON.stringify({
+          outra_divida_id: parcelaSelecionada.parcela_id, conta_bancaria_id: contaPagamento,
+          forma_pagamento: formaPagamento, data_pagamento: dataPagamento,
+        }) });
+      } else if (parcelaSelecionada.origem === "acordo") {
         await api("/api/acordos", { method: "PATCH", body: JSON.stringify({
           parcela_id: parcelaSelecionada.parcela_id, conta_bancaria_id: contaPagamento,
           forma_pagamento: formaPagamento, data_pagamento: dataPagamento,
