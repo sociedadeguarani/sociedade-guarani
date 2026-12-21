@@ -25,10 +25,10 @@ export async function GET(request: Request) {
     ]);
     const falha = socios.error || mensalidades.error || contas.error || acordos.error;
     if (falha) throw falha;
-    const ativos = new Set((acordos.data || []).map((a) => String(a.id)));
+    const ativos = new Set((acordos.data || []).filter((a) => a.situacao === "ativo").map((a) => String(a.id)));
     const [itens, competenciasFuturas, parcelas, outrosItens] = await Promise.all([
-      db.from("acordos_mensalidades_itens").select("id,mensalidade_id,acordo_id,valor_original,ativo").eq("ativo", true),
-      db.from("acordos_mensalidades_competencias").select("id,socio_id,competencia,acordo_id,valor_original,data_vencimento,ativo").eq("ativo", true),
+      db.from("acordos_mensalidades_itens").select("id,mensalidade_id,acordo_id,valor_original,ativo"),
+      db.from("acordos_mensalidades_competencias").select("id,socio_id,competencia,acordo_id,valor_original,data_vencimento,ativo"),
       db.from("acordos_mensalidades_parcelas").select("*").order("numero"),
       db.from("acordos_mensalidades_outros_itens").select("*"),
     ]);
@@ -37,7 +37,7 @@ export async function GET(request: Request) {
     if (parcelas.error) throw parcelas.error;
     if (outrosItens.error) throw outrosItens.error;
     const socioPorId = new Map((socios.data || []).map((s) => [String(s.id), s]));
-    const emAcordo = new Set((itens.data || []).filter((i) => ativos.has(String(i.acordo_id))).map((i) => String(i.mensalidade_id)));
+    const emAcordo = new Set((itens.data || []).filter((i) => i.ativo && ativos.has(String(i.acordo_id))).map((i) => String(i.mensalidade_id)));
     const pendencias = (mensalidades.data || []).filter((m) => !emAcordo.has(String(m.id))).map((m) => ({
       ...m, socio: socioPorId.get(String(m.socio_id)) || null,
       valor: Number(m.total_cobrado ?? m.valor ?? 0),
@@ -386,6 +386,15 @@ export async function PATCH(request: Request) {
             .in("situacao", ["em_aberto", "em_atraso"]);
           if (mensalidadesErr) throw mensalidadesErr;
         }
+        // O acordo foi quitado: encerra os vínculos ativos para que as
+        // mensalidades deixem de aparecer como "Aguardando acordo". Os vínculos
+        // permanecem no banco (ativo=false) para preservar a auditoria.
+        const { error: liberarItensErr } = await db.from("acordos_mensalidades_itens")
+          .update({ ativo: false }).eq("acordo_id", acordo.id).eq("ativo", true);
+        if (liberarItensErr) throw liberarItensErr;
+        const { error: liberarCompetenciasErr } = await db.from("acordos_mensalidades_competencias")
+          .update({ ativo: false }).eq("acordo_id", acordo.id).eq("ativo", true);
+        if (liberarCompetenciasErr) throw liberarCompetenciasErr;
         const { error: quitarErr } = await db.from("acordos_mensalidades").update({ situacao: "concluido" }).eq("id", acordo.id);
         if (quitarErr) throw quitarErr;
       }
