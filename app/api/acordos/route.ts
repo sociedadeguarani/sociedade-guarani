@@ -9,7 +9,7 @@ const hojeBrasil = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/S
 const erro = (message: string, status = 400) => NextResponse.json({ error: message }, { status });
 
 type ParcelaInput = { valor: number; data_vencimento: string };
-type OutraDividaInput = { descricao: string; valor: number };
+type OutraDividaInput = { descricao: string; valor: number; data_vencimento?: string | null };
 type CompetenciaFuturaInput = { competencia: string; valor: number; data_vencimento: string };
 
 export async function GET(request: Request) {
@@ -66,6 +66,8 @@ export async function POST(request: Request) {
     const ids = Array.isArray(body.mensalidade_ids) ? [...new Set(body.mensalidade_ids.map(String))] : [];
     const competenciasFuturas: CompetenciaFuturaInput[] = Array.isArray(body.competencias_futuras) ? body.competencias_futuras as CompetenciaFuturaInput[] : [];
     const outrasDividas = Array.isArray(body.outras_dividas) ? (body.outras_dividas as OutraDividaInput[]).filter(d => String(d.descricao || "").trim() && Number(d.valor) > 0) : [];
+    const dataValidaDivida = (v: unknown) => typeof v === "string" && /^\\d{4}-\\d{2}-\\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
+    if (outrasDividas.some(d => !dataValidaDivida(d.data_vencimento) || String(d.data_vencimento) < hojeBrasil())) return erro("Informe um vencimento válido (hoje ou uma data futura) para cada outra dívida.");
     const entrada = Number(body.valor_entrada || 0);
     const total = Number(body.valor_total || 0);
     const parcelas = Array.isArray(body.parcelas) ? (body.parcelas as ParcelaInput[]).filter(p => Number(p.valor) > 0) : [];
@@ -132,7 +134,7 @@ export async function POST(request: Request) {
         if (competenciaErr) throw competenciaErr;
       }
       if (outrasDividas.length) {
-        const { error: outrasErr } = await db.from("acordos_mensalidades_outros_itens").insert(outrasDividas.map(d => ({ acordo_id: acordo.id, descricao: String(d.descricao).trim(), valor: Number(d.valor) })));
+        const { error: outrasErr } = await db.from("acordos_mensalidades_outros_itens").insert(outrasDividas.map(d => ({ acordo_id: acordo.id, descricao: String(d.descricao).trim(), valor: Number(d.valor), data_vencimento: d.data_vencimento })));
         if (outrasErr) throw outrasErr;
       }
       const parcelasParaCriar = parcelas.map((p, i) => ({
@@ -219,7 +221,8 @@ export async function PATCH(request: Request) {
       const dataEntrada = String(body.data_entrada || hojeBrasil());
       const observacoes = String(body.observacoes || "").trim() || null;
       const outrasDividas = Array.isArray(body.outras_dividas) ? (body.outras_dividas as OutraDividaInput[]).filter(d => String(d.descricao || "").trim() && Number(d.valor) > 0) : [];
-      if (outrasDividas.some(d => !Number.isFinite(Number(d.valor)) || Number(d.valor) <= 0)) return erro("Confira os valores das outras dívidas.");
+      const dataValidaDivida = (v: unknown) => typeof v === "string" && /^\\d{4}-\\d{2}-\\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
+      if (outrasDividas.some(d => !Number.isFinite(Number(d.valor)) || Number(d.valor) <= 0 || !dataValidaDivida(d.data_vencimento) || String(d.data_vencimento) < hojeBrasil())) return erro("Confira o valor e o vencimento de cada outra dívida. O vencimento deve ser hoje ou uma data futura.");
       const dataValida = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
       if (!acordoId || !Number.isFinite(total) || total <= 0 || !Number.isFinite(entrada) || !Number.isInteger(entrada) || entrada < 0 ||
           parcelas.some(p => !Number.isFinite(Number(p.valor)) || Number(p.valor) <= 0 || !dataValida(String(p.data_vencimento)) || String(p.data_vencimento) < hojeBrasil()) ||
@@ -319,7 +322,7 @@ export async function PATCH(request: Request) {
         if (removeOutrasErr) throw removeOutrasErr;
         outrasDividasAtualizadas = true;
         if (outrasDividas.length) {
-          const { error: insereOutrasErr } = await db.from("acordos_mensalidades_outros_itens").insert(outrasDividas.map(d => ({ acordo_id: acordoId, descricao: String(d.descricao).trim(), valor: Number(d.valor) })));
+          const { error: insereOutrasErr } = await db.from("acordos_mensalidades_outros_itens").insert(outrasDividas.map(d => ({ acordo_id: acordoId, descricao: String(d.descricao).trim(), valor: Number(d.valor), data_vencimento: d.data_vencimento })));
           if (insereOutrasErr) throw insereOutrasErr;
         }
         const { error: atualizaAcordoErr } = await db.from("acordos_mensalidades")
@@ -352,7 +355,7 @@ export async function PATCH(request: Request) {
       } catch (e) {
         if (outrasDividasAtualizadas) {
           await db.from("acordos_mensalidades_outros_itens").delete().eq("acordo_id", acordoId);
-          if ((outrasDividasAtuais || []).length) await db.from("acordos_mensalidades_outros_itens").insert((outrasDividasAtuais || []).map(d => ({ acordo_id: acordoId, descricao: d.descricao, valor: d.valor })));
+          if ((outrasDividasAtuais || []).length) await db.from("acordos_mensalidades_outros_itens").insert((outrasDividasAtuais || []).map(d => ({ acordo_id: acordoId, descricao: d.descricao, valor: d.valor, data_vencimento: d.data_vencimento || null })));
         }
         if (novasParcelasIds.length) await db.from("acordos_mensalidades_parcelas").delete().in("id", novasParcelasIds);
         if (parcelasAlteradas) await db.from("acordos_mensalidades_parcelas").upsert(parcelasAbertas);
